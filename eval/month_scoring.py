@@ -15,14 +15,20 @@ def score_month(expected, other, answer):
     target, rival = months(expected)[0][0], months(other)[0][0]
     found = months(answer)
 
-    if not found or any(m[0] not in {target, rival} for m in found):
+    if "?" in answer or not found or any(m[0] not in {target, rival} for m in found):
         return False
 
     if re.search(r"\b(?:not|never|neither|equal|same|tie|maybe|uncertain|cannot|could not|if)\b", answer, re.I):
         return False
 
     if {m[0] for m in found} == {target}:
-        return not re.search(r"\b(?:less|lower|least|smaller)\b", answer, re.I)
+        start, end = found[0][1:]
+        context = (answer[:start] + " " + answer[end:]).strip(" .*_\n")
+        if not context:
+            return True
+        if re.search(r"\b(?:less|lower|least|smaller|nothing|no|couldn't|wasn't)\b", context, re.I):
+            return False
+        return bool(re.search(r"\b(?:higher|highest|more|most|greater|larger)\b", context, re.I) and re.search(r"\b(?:spend|spent|spending|expenses|month|net|total)\b", context, re.I))
 
     if len(found) != 2:
         return False

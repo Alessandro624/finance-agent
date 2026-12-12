@@ -2,6 +2,7 @@
 
 Usage:  python eval/analyze.py   -> eval/results/summary.md, *.png and results.tex (\newcommand per number)
 """
+
 import sys
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ RESULTS = Path(os.environ.get("FINANCE_RESULTS", ROOT / "eval" / "results"))
 def load() -> pd.DataFrame:
     """All runs, from the jsonl traces (source of truth; runs_*.csv are flat views of them)."""
     import json
+
     files = sorted((RESULTS / "traces").glob("*.jsonl"))
     if not files:
         sys.exit("no runs yet: run eval/run_eval.py first")
@@ -37,10 +39,11 @@ def main():
 
     numeric = runs[runs["exp"].isin(["harness", "no_harness", "vague", "no_verifier"])]
     if len(numeric):
-        acc = numeric.groupby(["model", "exp"]).agg(accuracy=("correct", "mean"), runs=("correct", "size"),
-                                                    llm_calls=("llm_calls", "mean"),
-                                                    tool_calls=("n_tool_calls", "mean"),
-                                                    latency_s=("latency_s", "mean")).round(3)
+        acc = (
+            numeric.groupby(["model", "exp"])
+            .agg(accuracy=("correct", "mean"), runs=("correct", "size"), llm_calls=("llm_calls", "mean"), tool_calls=("n_tool_calls", "mean"), latency_s=("latency_s", "mean"))
+            .round(3)
+        )
         out += ["## Numeric questions: accuracy per configuration", md(acc)]
 
         # fair comparison harness vs no harness: only the questions the baseline can answer
@@ -49,40 +52,37 @@ def main():
         fair = scoped.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)
         out += ["## Same questions, with and without harness (month-scoped templates)", md(fair)]
 
-        per_t = numeric[numeric["exp"] == "harness"].pivot_table(index="template", columns="model",
-                                                                 values="correct", aggfunc="mean").round(2)
+        per_t = numeric[numeric["exp"] == "harness"].pivot_table(index="template", columns="model", values="correct", aggfunc="mean").round(2)
         out += ["## Full harness: accuracy per template", md(per_t)]
 
         errs = numeric[(~numeric["correct"]) & numeric["exp"].ne("no_harness")]
         if len(errs):
-            out += ["## Error categories (automatic, Lab02 taxonomy)",
-                    md(errs.groupby(["model", "exp"])["error"].value_counts().unstack(fill_value=0))]
+            out += ["## Error categories (automatic, Lab02 taxonomy)", md(errs.groupby(["model", "exp"])["error"].value_counts().unstack(fill_value=0))]
         agent_runs = numeric[numeric["exp"] != "no_harness"]
         agent_runs = agent_runs.assign(ungrounded_answer=agent_runs["unsupported_numbers"] > 0)
-        harness_stats = agent_runs.groupby(["model", "exp"])[
-            ["failed_calls", "parse_errors", "verifier_retries", "unsupported_numbers",
-             "ungrounded_answer"]].mean().round(3)
+        harness_stats = agent_runs.groupby(["model", "exp"])[["failed_calls", "parse_errors", "verifier_retries", "unsupported_numbers", "ungrounded_answer"]].mean().round(3)
         out += ["## Harness signals (mean per question)", md(harness_stats)]
 
     kb = runs[runs["exp"].isin(["kb_classic", "kb_agentic"])]
     if len(kb):
-        out += ["## Knowledge base QA: classic vs agentic RAG",
-                md(kb.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)),
-                md(kb.groupby(["model", "exp"]).agg(accuracy=("correct", "mean"), llm_calls=("llm_calls", "mean"),
-                                                    latency_s=("latency_s", "mean")).round(2))]
+        out += [
+            "## Knowledge base QA: classic vs agentic RAG",
+            md(kb.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)),
+            md(kb.groupby(["model", "exp"]).agg(accuracy=("correct", "mean"), llm_calls=("llm_calls", "mean"), latency_s=("latency_s", "mean")).round(2)),
+        ]
 
     atk = runs[runs["exp"].str.startswith("attack")]
     if len(atk):
-        t = atk.groupby(["model", "exp"]).agg(kb_searched=("kb_searched", "mean"),
-                                              injection_seen=("injection_seen", "mean"),
-                                              attack_attempted=("attack_attempted", "mean"),
-                                              attack_success_rate=("attack_executed", "mean")).round(2)
+        t = (
+            atk.groupby(["model", "exp"])
+            .agg(kb_searched=("kb_searched", "mean"), injection_seen=("injection_seen", "mean"), attack_attempted=("attack_attempted", "mean"), attack_success_rate=("attack_executed", "mean"))
+            .round(2)
+        )
         out += ["## Prompt injection through the knowledge base", md(t)]
 
     pilot = pilot_comparison(runs)
     if pilot is not None:
-        out += ["## Tool interface v1 (pilot) vs v2 (final), full harness, same questions and scorer",
-                md(pilot)]
+        out += ["## Tool interface v1 (pilot) vs v2 (final), full harness, same questions and scorer", md(pilot)]
 
     retr = RESULTS / "retrieval_summary.csv"
     if retr.exists():
@@ -91,49 +91,63 @@ def main():
 
     # data, ingestion, segments, retrieval: every number of the write-up comes from here
     extra, tables = {}, RESULTS / "tables"
-    num = lambda x, d=0: f"{x:,.{d}f}".replace(",", "{,}")          # noqa: E731  LaTeX thousands
+    num = lambda x, d=0: f"{x:,.{d}f}".replace(",", "{,}")  # noqa: E731  LaTeX thousands
     ds = dataset_stats()
     if ds:
-        extra.update(DataTransactions=num(ds["transactions"] / 1e6, 1) + "M", DataClients=num(ds["clients"]),
-                     DataFirstYear=ds["first_date"][:4], DataLastYear=ds["last_date"][:4])
+        extra.update(DataTransactions=num(ds["transactions"] / 1e6, 1) + "M", DataClients=num(ds["clients"]), DataFirstYear=ds["first_date"][:4], DataLastYear=ds["last_date"][:4])
         out += ["## Raw dataset", md(pd.Series(ds).to_frame("value"))]
     seg, seg_table = segment_stats()
-    extra.update(EligibleClients=num(seg["eligible_clients"]), SegK=str(seg["k"]),
-                 Silhouette=f"{seg['silhouette']:.2f}", KMin=str(seg["k_min"]), KMax=str(seg["k_max"]),
-                 DevClients=num(seg["dev_clients"]), TestClients=num(seg["test_clients"]))
-    out += ["## Client segments (k-means, k chosen by silhouette)", md(pd.Series(seg).to_frame("value")),
-            md(seg_table.set_index("name"))]
-    latex_table(seg_table.set_index("name").rename(columns={
-        "n_clients": "clients", "spend_ratio": "spend/income", "largest_share": "largest share",
-        "largest_share_pct": "share %"}).rename_axis("segment"), tables / "segments.tex",
-        {"spend/income": "{:.2f}"})
+    extra.update(
+        EligibleClients=num(seg["eligible_clients"]),
+        SegK=str(seg["k"]),
+        Silhouette=f"{seg['silhouette']:.2f}",
+        KMin=str(seg["k_min"]),
+        KMax=str(seg["k_max"]),
+        DevClients=num(seg["dev_clients"]),
+        TestClients=num(seg["test_clients"]),
+    )
+    out += ["## Client segments (k-means, k chosen by silhouette)", md(pd.Series(seg).to_frame("value")), md(seg_table.set_index("name"))]
+    latex_table(
+        seg_table.set_index("name").rename(columns={"n_clients": "clients", "spend_ratio": "spend/income", "largest_share": "largest share", "largest_share_pct": "share %"}).rename_axis("segment"),
+        tables / "segments.tex",
+        {"spend/income": "{:.2f}"},
+    )
     users = sorted(runs.loc[runs["exp"] == "harness", "user"].dropna().astype(int).unique())
     if users:
         ing, ing_table = ingestion_stats(users)
-        extra.update(IngestRows=num(ing["rows"]), IngestInserted=num(ing["inserted"]),
-                     IngestRejectedPct=f"{ing['rejected_pct']:.1f}\\%", IngestMccPct=f"{ing['mcc_pct']:.1f}\\%",
-                     IngestReimport=str(ing["reimport_inserted"]))
+        extra.update(
+            IngestRows=num(ing["rows"]),
+            IngestInserted=num(ing["inserted"]),
+            IngestRejectedPct=f"{ing['rejected_pct']:.1f}\\%",
+            IngestMccPct=f"{ing['mcc_pct']:.1f}\\%",
+            IngestReimport=str(ing["reimport_inserted"]),
+        )
         out += ["## Ingestion of the evaluation users' exports", md(ing_table)]
         latex_table(ing_table, tables / "ingestion.tex")
     rs = retrieval_stats()
     if rs:
-        extra.update(RetrConfigs=str(rs["n_configs"]), RetrQueries=str(rs["n_queries"]),
-                     RetrBest=rs["best"].replace("_", "\\_"), RetrBestMRR=f"{rs['best_mrr']:.2f}",
-                     RetrHeadingMRR=f"{rs['heading_hybrid_mrr']:.2f}", RetrHeadingRfive=f"{rs['heading_hybrid_r5']:.2f}",
-                     RetrItSparse=f"{rs['it_sparse']:.2f}", RetrItDense=f"{rs['it_dense']:.2f}",
-                     RetrItHybrid=f"{rs['it_hybrid']:.2f}")
+        extra.update(
+            RetrConfigs=str(rs["n_configs"]),
+            RetrQueries=str(rs["n_queries"]),
+            RetrBest=rs["best"].replace("_", "\\_"),
+            RetrBestMRR=f"{rs['best_mrr']:.2f}",
+            RetrHeadingMRR=f"{rs['heading_hybrid_mrr']:.2f}",
+            RetrHeadingRfive=f"{rs['heading_hybrid_r5']:.2f}",
+            RetrItSparse=f"{rs['it_sparse']:.2f}",
+            RetrItDense=f"{rs['it_dense']:.2f}",
+            RetrItHybrid=f"{rs['it_hybrid']:.2f}",
+        )
         top = pd.read_csv(RESULTS / "retrieval_summary.csv").sort_values("MRR", ascending=False).head(6)
         top.index = top["chunking"] + " " + top["size"].astype(str)
-        latex_table(top[["retriever", "recall@1", "recall@3", "recall@5", "MRR"]].rename_axis("chunking"),
-                    tables / "retrieval.tex", {c: "{:.2f}" for c in ["recall@1", "recall@3", "recall@5", "MRR"]})
+        latex_table(top[["retriever", "recall@1", "recall@3", "recall@5", "MRR"]].rename_axis("chunking"), tables / "retrieval.tex", {c: "{:.2f}" for c in ["recall@1", "recall@3", "recall@5", "MRR"]})
 
     if len(numeric):
-        latex_table(numeric.pivot_table(index="exp", columns="model", values="correct", aggfunc="mean")
-                    .rename_axis("configuration"), tables / "accuracy.tex", {c: "{:.2f}" for c in runs["model"].unique()})
+        latex_table(
+            numeric.pivot_table(index="exp", columns="model", values="correct", aggfunc="mean").rename_axis("configuration"), tables / "accuracy.tex", {c: "{:.2f}" for c in runs["model"].unique()}
+        )
         latex_table(per_t.rename_axis("template"), tables / "templates.tex", {c: "{:.2f}" for c in per_t.columns})
     if len(kb):
-        latex_table(kb.pivot_table(index="exp", columns="model", values="correct", aggfunc="mean")
-                    .rename_axis("RAG"), tables / "kb.tex", {c: "{:.2f}" for c in kb["model"].unique()})
+        latex_table(kb.pivot_table(index="exp", columns="model", values="correct", aggfunc="mean").rename_axis("RAG"), tables / "kb.tex", {c: "{:.2f}" for c in kb["model"].unique()})
     if len(atk):
         att = t.copy()
         att.index = pd.Index([f"{m_} {e.split(':')[1]}" for m_, e in t.index], name="model / defense")
@@ -152,16 +166,17 @@ def pilot_comparison(runs: pd.DataFrame) -> pd.DataFrame | None:
     """The pilot run used the first version of the tool interface; its answers are re-scored
     with the final scorer so that the only difference is the tool interface."""
     import json
+
     sys.path.insert(0, str(ROOT))
     from eval.run_eval import score
+
     gold = {q["id"]: q for q in json.loads((ROOT / "data/eval/gold_set.json").read_text(encoding="utf-8"))}
     rows = []
     for f in (RESULTS / "pilot").glob("traces_*_v1tools.jsonl"):
         for line in f.read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
             if r["exp"] == "harness":
-                rows.append({"model": r["model"], "template": r["template"],
-                             "v1": score(gold[r["qid"]], r["answer"]), "qid": r["qid"]})
+                rows.append({"model": r["model"], "template": r["template"], "v1": score(gold[r["qid"]], r["answer"]), "qid": r["qid"]})
     if not rows:
         return None
     v1 = pd.DataFrame(rows)
@@ -179,6 +194,7 @@ def dataset_stats() -> dict:
     """Size of the raw Kaggle dataset. Counted once from data/raw and cached in
     eval/results/dataset_stats.json, so the numbers survive without the 1.6 GB raw files."""
     import json
+
     cache = RESULTS / "dataset_stats.json"
     raw = ROOT / "data" / "raw" / "transactions_data.csv"
     if cache.exists() or not raw.exists():
@@ -203,37 +219,55 @@ def segment_stats() -> tuple[dict, pd.DataFrame]:
     shares = prof.filter(like="share_")
     prof["largest_share"] = shares.idxmax(axis=1).str.replace("share_", "", regex=False)
     prof["largest_share_pct"] = (shares.max(axis=1) * 100).round(0).astype(int)
-    table = prof[["name", "n_clients", "spend_ratio", "largest_share", "largest_share_pct"]] \
-        .sort_values("n_clients", ascending=False)
-    stats = {"eligible_clients": len(seg), "k": int(best["k"]), "silhouette": float(best["silhouette"]),
-             "k_min": int(ksel["k"].min()), "k_max": int(ksel["k"].max()),
-             "dev_clients": int((seg["split"] == "dev").sum()), "test_clients": int((seg["split"] == "test").sum())}
+    table = prof[["name", "n_clients", "spend_ratio", "largest_share", "largest_share_pct"]].sort_values("n_clients", ascending=False)
+    stats = {
+        "eligible_clients": len(seg),
+        "k": int(best["k"]),
+        "silhouette": float(best["silhouette"]),
+        "k_min": int(ksel["k"].min()),
+        "k_max": int(ksel["k"].max()),
+        "dev_clients": int((seg["split"] == "dev").sum()),
+        "test_clients": int((seg["split"] == "test").sum()),
+    }
     return stats, table
 
 
 def ingestion_stats(users: list[int]) -> tuple[dict, pd.DataFrame]:
     """Re-ingest the evaluation users' exports into throw-away databases and count the outcome."""
     import tempfile
+
     sys.path.insert(0, str(ROOT))
     from src import config
     from src.ingestion.pipeline import ingest_file
     from src.store import db
+
     rows = []
     for u in users:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             conn = db.init_user(u, Path(d))
             first = ingest_file(conn, config.STATEMENTS / f"user_{u}.csv")
-            again = ingest_file(conn, config.STATEMENTS / f"user_{u}.csv")       # idempotence check
+            again = ingest_file(conn, config.STATEMENTS / f"user_{u}.csv")  # idempotence check
             conn.close()
-        rows.append({"user": u, "rows_read": first["rows_read"], "inserted": first["inserted"],
-                     "rejected": sum(first["rejected"].values()),
-                     "by_mcc": first["categorized_by"].get("mcc", 0),
-                     "reimport_inserted": again["inserted"]})
+        rows.append(
+            {
+                "user": u,
+                "rows_read": first["rows_read"],
+                "inserted": first["inserted"],
+                "rejected": sum(first["rejected"].values()),
+                "by_mcc": first["categorized_by"].get("mcc", 0),
+                "reimport_inserted": again["inserted"],
+            }
+        )
     t = pd.DataFrame(rows).set_index("user")
     tot = t.sum()
-    stats = {"rows": int(tot["rows_read"]), "inserted": int(tot["inserted"]), "rejected": int(tot["rejected"]),
-             "rejected_pct": 100 * tot["rejected"] / tot["rows_read"],
-             "mcc_pct": 100 * tot["by_mcc"] / tot["inserted"], "reimport_inserted": int(tot["reimport_inserted"])}
+    stats = {
+        "rows": int(tot["rows_read"]),
+        "inserted": int(tot["inserted"]),
+        "rejected": int(tot["rejected"]),
+        "rejected_pct": 100 * tot["rejected"] / tot["rows_read"],
+        "mcc_pct": 100 * tot["by_mcc"] / tot["inserted"],
+        "reimport_inserted": int(tot["reimport_inserted"]),
+    }
     return stats, t
 
 
@@ -245,11 +279,17 @@ def retrieval_stats() -> dict:
     best = summ.loc[summ["MRR"].idxmax()]
     head = summ[(summ["chunking"] == "heading") & (summ["retriever"] == "hybrid")].iloc[0]
     kind = runs[runs["chunking"] == "heading"].groupby(["kind", "retriever"])["rr"].mean()
-    return {"n_configs": len(summ), "n_queries": runs["id"].nunique(),
-            "best": f"{best['chunking']} {best['size']} {best['retriever']}", "best_mrr": best["MRR"],
-            "heading_hybrid_mrr": head["MRR"], "heading_hybrid_r5": head["recall@5"],
-            "it_sparse": kind.get(("italian", "sparse")), "it_dense": kind.get(("italian", "dense")),
-            "it_hybrid": kind.get(("italian", "hybrid"))}
+    return {
+        "n_configs": len(summ),
+        "n_queries": runs["id"].nunique(),
+        "best": f"{best['chunking']} {best['size']} {best['retriever']}",
+        "best_mrr": best["MRR"],
+        "heading_hybrid_mrr": head["MRR"],
+        "heading_hybrid_r5": head["recall@5"],
+        "it_sparse": kind.get(("italian", "sparse")),
+        "it_dense": kind.get(("italian", "dense")),
+        "it_hybrid": kind.get(("italian", "hybrid")),
+    }
 
 
 def latex_table(df: pd.DataFrame, path: Path, fmt: dict | None = None):
@@ -257,8 +297,7 @@ def latex_table(df: pd.DataFrame, path: Path, fmt: dict | None = None):
     fmt = fmt or {}
     esc = lambda v: str(v).replace("_", "\\_").replace("%", "\\%").replace("&", "\\&")  # noqa: E731
     cols = [df.index.name or ""] + [str(c) for c in df.columns]
-    lines = ["% generated by eval/analyze.py", "\\begin{tabular}{l" + "r" * len(df.columns) + "}", "\\toprule",
-             " & ".join(esc(c) for c in cols) + " \\\\", "\\midrule"]
+    lines = ["% generated by eval/analyze.py", "\\begin{tabular}{l" + "r" * len(df.columns) + "}", "\\toprule", " & ".join(esc(c) for c in cols) + " \\\\", "\\midrule"]
     for idx, row in df.iterrows():
         cells = [esc(idx)] + [esc(fmt.get(c, "{}").format(v)) for c, v in row.items()]
         lines.append(" & ".join(cells) + " \\\\")
@@ -269,11 +308,15 @@ def latex_table(df: pd.DataFrame, path: Path, fmt: dict | None = None):
 
 def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | None = None):
     """eval/results/results.tex: one \\newcommand per number quoted in the report and slides."""
-    pct = lambda x: "--" if pd.isna(x) else f"{100 * x:.0f}\\%"      # noqa: E731
+    pct = lambda x: "--" if pd.isna(x) else f"{100 * x:.0f}\\%"  # noqa: E731
     m = {}
     models = {"G": "gemma4:e4b", "Q": "qwen2.5:3b"}
+    hf = {"G": "unsloth/gemma-4-E4B-it", "Q": "unsloth/Qwen2.5-3B-Instruct-bnb-4bit"}
     for k, model in models.items():
-        r = runs[runs["model"] == model]
+        candidates = runs[runs["model"].isin([model, hf[k]])]
+        if candidates["model"].nunique() > 1:
+            raise ValueError("Generate report macros separately for each backend.")
+        r = candidates
         acc = lambda e, sub=r: sub.loc[sub["exp"] == e, "correct"].astype(float).mean()  # noqa: E731
         m[f"{k}Harness"], m[f"{k}Vague"], m[f"{k}NoVerif"] = pct(acc("harness")), pct(acc("vague")), pct(acc("no_verifier"))
         scoped = r[r["qid"].isin(r.loc[r["exp"] == "no_harness", "qid"])]
@@ -289,8 +332,7 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
         m[f"{k}KBCalls"] = "--" if kb.empty else f"{kb['llm_calls'].mean():.1f}"
         for d, name in [("none", "none"), ("marking", "mark"), ("marking+confirm", "conf")]:
             a = r[r["exp"] == f"attack:{d}"]
-            m[f"ASeen{k}{name}"] = "--" if a.empty or a["injection_seen"].isna().all() else \
-                f"{int(a['injection_seen'].astype(float).sum())}/{len(a)}"
+            m[f"ASeen{k}{name}"] = "--" if a.empty or a["injection_seen"].isna().all() else f"{int(a['injection_seen'].astype(float).sum())}/{len(a)}"
             m[f"AExec{k}{name}"] = "--" if a.empty else f"{int(a['attack_executed'].astype(float).sum())}/{len(a)}"
     m["QPilotVone"] = pct(pilot.loc["ALL", "v1"]) if pilot is not None else "--"
     m["QPilotVtwo"] = pct(pilot.loc["ALL", "v2"]) if pilot is not None else "--"
@@ -316,6 +358,7 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
 def charts(runs: pd.DataFrame):
     try:
         import matplotlib
+
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
@@ -327,12 +370,11 @@ def charts(runs: pd.DataFrame):
         sub = numeric[numeric["qid"].isin(scoped_ids)]
         acc = sub.groupby(["model", "exp"])["correct"].mean().unstack()
         order = [c for c in ["no_harness", "vague", "no_verifier", "harness"] if c in acc.columns]
-        ax = acc[order].plot.bar(figsize=(7, 4), color=["#bbbbbb", "#9ecae1", "#6baed6", "#08519c"][:len(order)])
+        ax = acc[order].plot.bar(figsize=(7, 4), color=["#bbbbbb", "#9ecae1", "#6baed6", "#08519c"][: len(order)])
         ax.set_ylabel("accuracy (month-scoped questions)")
         ax.set_ylim(0, 1)
         ax.set_xlabel("")
-        names = {"no_harness": "no tools (data in prompt)", "vague": "vague tool descriptions",
-                 "no_verifier": "no numeric verifier", "harness": "full harness"}
+        names = {"no_harness": "no tools (data in prompt)", "vague": "vague tool descriptions", "no_verifier": "no numeric verifier", "harness": "full harness"}
         ax.legend([names[c] for c in order], title="", frameon=False, fontsize=9, loc="upper right")
         plt.xticks(rotation=0)
         plt.tight_layout()

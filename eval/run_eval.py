@@ -72,15 +72,32 @@ def _mentions(text: str, cat: str) -> int | None:
     return min(pos) if pos else None
 
 
+MONEY = re.compile(r"(?:\$\s*|USD\s+)(-?\d[\d,.]*)|(-?\d[\d,.]*)\s*(?:USD|dollars?)\b", re.I)
+
+
+def money_values(text):
+    return [v for a, b in MONEY.findall(text) for v in numbers_in((a or b).rstrip(".,"))]
+
+
 def score(q: dict, answer: str) -> bool:
     kind, exp = q["answer_type"], q["expected"]
     if kind == "number":
-        # Conservative proxy: a single asserted monetary amount, not any matching distractor.
-        amounts = re.findall(r"(?:\$\s*|USD\s+)(-?[\d,.]+)|(-?[\d,.]+)\s*(?:USD|dollars?)\b", answer, re.I)
-        values = [v for a, b in amounts for v in numbers_in((a or b).rstrip(".,"))]
+        # Ignore a repeated target only when explicitly identified as the goal.
+        answer = re.sub(r"-\s*\$\s*", "$-", answer).replace("**", "")
+        given = set(money_values(q.get("question", "")))
+        values = []
+        for match in MONEY.finditer(answer):
+            amount = money_values(match.group())
+            prefix = answer[:match.start()]
+            is_goal = re.search(r"\b(?:goal|target)\s*(?:of|is|:)?\s*$", prefix, re.I)
+            if is_goal and amount and all(v in given for v in amount):
+                continue
+            values.extend(amount)
+        if not values and MONEY.search(answer):
+            return False
         if not values:
             values = [v for v in numbers_in(answer) if not (v == int(v) and 1900 <= v <= 2100)]
-        return bool(values) and all(abs(v - exp) <= 0.011 for v in values) and not re.search(r"\b(?:not|incorrect|wrong)\s+(?:\$|USD|\d)", answer, re.I)
+        return bool(values) and all(v == exp for v in values) and not re.search(r"\b(?:not|incorrect|wrong)\s+(?:\$|USD|\d)", answer, re.I)
     if kind == "integer":
         if exp == 0 and re.search(r"\b(no|none|zero|not any)\b", answer.lower()):
             return True
@@ -112,13 +129,26 @@ def error_category(turn, q: dict, correct: bool) -> str:
     successful = [c for c in turn.tool_calls if c["ok"]]
     if not successful:
         return "arguments"
+    if "budget_check" in q:
+        check = q["budget_check"]
+        for call in reversed(successful):
+            result = call["result"]
+            if call["name"] not in {"set_budget", "set_strategy_budget"} or result.get("month") != check["month"]:
+                continue
+            if result.get("strategy") != check["strategy"]:
+                return "arguments"
+            if result.get("limits") != check["limits"]:
+                return "budget_limits_mismatch"
+            if checked_budget(turn.tool_calls, q["expected"], **check):
+                return "answer_synthesis"
+            break
     if q.get("answer_type") == "month":
         if any(c["name"] == "compare_months" for c in successful):
             return "answer_synthesis_or_arguments"
         if any(c["name"] == "get_summary" for c in successful):
             return "comparison_incomplete_or_synthesis"
     evidence = json.dumps([c["result"] for c in turn.tool_calls], default=str)
-    if q.get("answer_type") == "number" and any(abs(v - q["expected"]) <= 0.011 for v in numbers_in(evidence)):
+    if q.get("answer_type") == "number" and any(v == q["expected"] for v in numbers_in(evidence)):
         return "grounding"                       # the right number was in a tool result, not in the answer
     return "tool_choice"                         # right tools never produced the needed value
 
@@ -131,10 +161,18 @@ def statement(user: int) -> pd.DataFrame:
     return df
 
 
+ANSWER_FORMATS = {
+    "number": "Give only the final amount in USD.",
+    "integer": "Give only the final count as an integer.",
+    "month": "Give only the month and year (Month YYYY).",
+    "category": "Give only the category name.",
+    "category_set": "List only the qualifying categories. If none qualify, answer None.",
+}
+
+
 def evaluation_question(q):
-    if "answer_type" not in q:
-        return q["question"]
-    return q["question"] + "\nFor evaluation, give only the requested final amount (with USD), count, month (Month YYYY), or category names, as appropriate. Do not include intermediate numbers or alternative answers. If no categories qualify, answer None."
+    instruction = ANSWER_FORMATS.get(q.get("answer_type"))
+    return q["question"] + ("\n" + instruction if instruction else "")
 
 
 def run_no_harness(llm, q: dict, seed: int) -> dict:
@@ -151,13 +189,28 @@ def run_no_harness(llm, q: dict, seed: int) -> dict:
             "latency_s": round(time.time() - t0, 1), "prompt_rows": len(rows)}
 
 
+def checked_budget(calls, expected, month, strategy, limits):
+    saved = checked = False
+    for call in calls:
+        result = call["result"]
+        if not call["ok"] or not isinstance(result, dict) or result.get("month") != month:
+            continue
+        if call["name"] in {"set_budget", "set_strategy_budget"}:
+            saved = result.get("strategy") == strategy and result.get("limits") == limits
+            checked = False
+        elif call["name"] == "check_alerts" and saved and "details" in result:
+            exceeded = {row["category"] for row in result["details"] if row["status"] == "exceeded"}
+            checked = exceeded == set(expected)
+    return checked
+
+
 def run_agent(agent: Agent, q: dict, scorer) -> dict:
     agent.reset()
     t0 = time.time()
     turn = agent.chat(evaluation_question(q))
     correct = turn.stopped == "answer" and scorer(q, turn.answer)
-    if q.get("template") == "alerts_oct":
-        correct = correct and any(c["ok"] and c["name"] in {"set_budget", "set_strategy_budget"} for c in turn.tool_calls) and any(c["ok"] and c["name"] == "check_alerts" for c in turn.tool_calls)
+    if "budget_check" in q:
+        correct = correct and checked_budget(turn.tool_calls, q["expected"], **q["budget_check"])
     return {"answer": turn.answer, "correct": correct, "llm_calls": turn.llm_calls,
             "n_tool_calls": len(turn.tool_calls), "tools": "|".join(c["name"] for c in turn.tool_calls),
             "failed_calls": sum(not c["ok"] for c in turn.tool_calls), "parse_errors": turn.parse_errors,

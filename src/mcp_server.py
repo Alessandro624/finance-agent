@@ -172,7 +172,8 @@ def partition_budget(strategy: Strategy = "50/30/20", income: float | None = Non
 
 @tool
 def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -> dict:
-    """SAVE the monthly limits of a month, replacing the existing ones. Ask the user to confirm first.
+    """Save custom monthly limits supplied by the user. Replaces all previous limits.
+    For a standard strategy use set_strategy_budget instead. Requires confirmation.
 
     Args:
         month: YYYY-MM
@@ -184,7 +185,13 @@ def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -
 
 @tool
 def set_strategy_budget(month: str, strategy: Strategy = "50/30/20") -> dict:
-    """Save the computed strategy budget for a month without copying individual limits. Requires confirmation."""
+    """Calculate and save all category limits for a strategy in one operation.
+    Use this when the user asks to apply a strategy to a month. Requires confirmation.
+    For a preview only, use partition_budget.
+
+    Args:
+        month: YYYY-MM
+        strategy: budget strategy to apply"""
     plan = budget.partition_budget(conn(), strategy)
     return budget.set_budget(conn(), month, {a["category"]: a["limit"] for a in plan["allocations"]}, strategy)
 

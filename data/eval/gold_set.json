@@ -104,14 +104,32 @@
    "transport"
   ],
   "answer_type": "category_set",
-  "scope": null
+  "scope": null,
+  "budget_check": {
+   "month": "2019-10",
+   "strategy": "50/30/20",
+   "limits": {
+    "shopping": 645.0,
+    "groceries": 360.0,
+    "health_personal_care": 275.0,
+    "bills_utilities": 265.0,
+    "home": 147.0,
+    "transport": 119.0,
+    "travel": 82.0,
+    "money_transfer": 81.0,
+    "financial_services": 66.0,
+    "other": 29.0,
+    "entertainment": 19.0,
+    "dining": 13.0
+   }
+  }
  },
  {
   "id": "q011",
   "user": 799,
   "template": "savings_goal",
   "question": "I want to save $3600 for a new car by 2020-12-31. How much do I need to put aside each month?",
-  "expected": 257.14,
+  "expected": 257.15,
   "answer_type": "number",
   "scope": null
  },
@@ -220,7 +238,25 @@
    "money_transfer"
   ],
   "answer_type": "category_set",
-  "scope": null
+  "scope": null,
+  "budget_check": {
+   "month": "2019-10",
+   "strategy": "50/30/20",
+   "limits": {
+    "shopping": 760.0,
+    "groceries": 547.0,
+    "bills_utilities": 373.0,
+    "transport": 310.0,
+    "health_personal_care": 297.0,
+    "entertainment": 251.0,
+    "home": 194.0,
+    "money_transfer": 171.0,
+    "other": 113.0,
+    "dining": 11.0,
+    "financial_services": 0.0,
+    "travel": 0.0
+   }
+  }
  },
  {
   "id": "q022",
@@ -339,7 +375,25 @@
    "shopping"
   ],
   "answer_type": "category_set",
-  "scope": null
+  "scope": null,
+  "budget_check": {
+   "month": "2019-10",
+   "strategy": "50/30/20",
+   "limits": {
+    "entertainment": 2369.0,
+    "bills_utilities": 1294.0,
+    "groceries": 1030.0,
+    "transport": 784.0,
+    "home": 700.0,
+    "money_transfer": 459.0,
+    "health_personal_care": 444.0,
+    "dining": 211.0,
+    "shopping": 138.0,
+    "other": 119.0,
+    "financial_services": 18.0,
+    "travel": 0.0
+   }
+  }
  },
  {
   "id": "q033",
@@ -457,7 +511,25 @@
    "transport"
   ],
   "answer_type": "category_set",
-  "scope": null
+  "scope": null,
+  "budget_check": {
+   "month": "2019-10",
+   "strategy": "50/30/20",
+   "limits": {
+    "money_transfer": 1679.0,
+    "shopping": 493.0,
+    "travel": 406.0,
+    "dining": 257.0,
+    "other": 207.0,
+    "bills_utilities": 146.0,
+    "groceries": 131.0,
+    "transport": 110.0,
+    "home": 81.0,
+    "financial_services": 70.0,
+    "health_personal_care": 55.0,
+    "entertainment": 0.0
+   }
+  }
  },
  {
   "id": "q044",
@@ -576,14 +648,32 @@
    "transport"
   ],
   "answer_type": "category_set",
-  "scope": null
+  "scope": null,
+  "budget_check": {
+   "month": "2019-10",
+   "strategy": "50/30/20",
+   "limits": {
+    "transport": 1010.0,
+    "groceries": 611.0,
+    "shopping": 553.0,
+    "entertainment": 345.0,
+    "dining": 232.0,
+    "health_personal_care": 138.0,
+    "home": 72.0,
+    "bills_utilities": 68.0,
+    "other": 14.0,
+    "money_transfer": 8.0,
+    "financial_services": 0.0,
+    "travel": 0.0
+   }
+  }
  },
  {
   "id": "q055",
   "user": 1736,
   "template": "savings_goal",
   "question": "I want to save $3600 for a new car by 2020-12-31. How much do I need to put aside each month?",
-  "expected": 257.14,
+  "expected": 257.15,
   "answer_type": "number",
   "scope": null
  }
