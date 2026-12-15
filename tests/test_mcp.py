@@ -30,7 +30,7 @@ def test_tool_schemas(client):
 def test_calls_and_errors(client):
     total = client.call("get_summary", {"start": "2019-09-01", "end": "2019-09-30", "group_by": None})["total"]
     assert total["net"] == 4407.61
-    assert "not found" in client.call("ingest_file", {"filename": "../raw/users_data.csv"})["error"]
+    assert "not authorized" in client.call("ingest_file", {"filename": "../raw/users_data.csv"})["error"]
     assert "Unknown tool" in client.call("rm_rf", {})["error"]
     assert "group_by" in client.call("get_summary", {"group_by": "year"})["error"]
     assert "YYYY-MM-DD" in client.call("get_summary", {"start": "31/12/2019"})["error"]

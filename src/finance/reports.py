@@ -6,8 +6,8 @@ Conventions: 'spent' = sum of purchases, 'refunds' = money returned (positive nu
 import sqlite3
 from datetime import date, timedelta
 
-from src.finance.periods import bounds
-from src.store.db import dollars
+from src.finance.periods import bounds, month_bounds
+from src.store.db import cents, dollars
 
 GROUPS = {
     "category": "category",
@@ -53,7 +53,7 @@ def summary(conn: sqlite3.Connection, start: str | None = None, end: str | None 
     if group_by:
         key = GROUPS[group_by]
         rows = conn.execute(f"SELECT {key} AS k, {_AGG} FROM transactions WHERE {where} "
-                            f"GROUP BY k ORDER BY {'spent DESC' if group_by == 'category' else 'k'}", params)
+                            f"GROUP BY k ORDER BY {'(spent - refunds) DESC, k' if group_by == 'category' else 'k'}", params)
         net_total = (total["spent"] or 0) - (total["refunds"] or 0)
         groups = []
         for r in rows:
@@ -119,3 +119,14 @@ def monthly_net_by_category(conn: sqlite3.Connection, months: list[str]) -> dict
     for r in rows:
         out.setdefault(r["category"], [0] * len(months))[months.index(r["m"])] = r["net"]
     return out
+
+
+def compare_months(conn: sqlite3.Connection, month_a: str, month_b: str) -> dict:
+    """Compare net spending in two calendar months, including refunds and ties."""
+    def net(month):
+        start, end = month_bounds(month)
+        return cents(summary(conn, str(start), str(end), None)["total"]["net"])
+    a, b = net(month_a), net(month_b)
+    return {"month_a": month_a, "month_b": month_b, "net_a": dollars(a),
+            "net_b": dollars(b), "higher_month": month_a if a > b else month_b if b > a else None,
+            "difference": dollars(abs(a - b)), "is_equal": a == b}

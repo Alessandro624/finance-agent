@@ -23,7 +23,7 @@ def check_alerts(conn: sqlite3.Connection, month: str | None = None) -> dict:
     first, last = month_bounds(month)
     budget = get_budget(conn, month)
     if not budget["limits"]:
-        raise ValueError(f"No budget set for {month}: create one with partition_budget and set_budget.")
+        raise ValueError(f"No budget set for {month}: use set_strategy_budget for a strategy or set_budget for custom limits if the user requested a new budget.")
 
     # fraction of the month already elapsed (1.0 for past months)
     if first <= config.TODAY < last:

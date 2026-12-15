@@ -95,9 +95,10 @@ def set_budget(conn: sqlite3.Connection, month: str, allocations: dict[str, floa
     negative = [c for c, v in allocations.items() if v < 0]
     if negative:
         raise ValueError(f"Negative limits for {negative}.")
+    rows = [(month, c, cents(v), strategy) for c, v in allocations.items()]
     conn.execute("DELETE FROM budgets WHERE month = ?", (month,))
     conn.executemany("INSERT INTO budgets(month, category, limit_cents, strategy) VALUES (?, ?, ?, ?)",
-                     [(month, c, cents(v), strategy) for c, v in allocations.items()])
+                     rows)
     conn.commit()
     return get_budget(conn, month)
 

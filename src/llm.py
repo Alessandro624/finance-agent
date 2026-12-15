@@ -247,7 +247,8 @@ class LLM:
                                                   enable_thinking=False, tokenize=False)
 
     def count_tokens(self, messages: list[dict], tools: list[dict] | None = None) -> int:
-        return len(self.tokenizer(self.prompt(messages, tools), add_special_tokens=False)["input_ids"])
+        tokenizer = getattr(self.tokenizer, "tokenizer", self.tokenizer)
+        return len(tokenizer(text=self.prompt(messages, tools), add_special_tokens=False)["input_ids"])
 
     def generate(self, messages: list[dict], tools: list[dict] | None = None, seed: int = 0) -> str:
         import torch

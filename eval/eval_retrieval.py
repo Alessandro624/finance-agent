@@ -10,6 +10,7 @@ Output: eval/results/retrieval.csv
 """
 import json
 import sys
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -45,7 +46,7 @@ def main():
                 results.append({"chunking": strategy, "size": size or "section", "retriever": retriever,
                                 "n_chunks": len(index.chunks), **r})
     df = pd.DataFrame(results)
-    out = ROOT / "eval" / "results"
+    out = Path(os.environ.get("FINANCE_RESULTS", ROOT / "eval" / "results"))
     out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "retrieval.csv", index=False)
 

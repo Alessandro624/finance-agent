@@ -12,9 +12,11 @@ def budget_rows(conn, month):
 class ReadOnlyMCP:
     allowed = {
         "get_summary",
+        "compare_months",
         "get_top_expenses",
         "find_transactions",
         "partition_budget",
+        "preview_savings_goal",
         "get_budget",
         "check_alerts",
         "savings_progress",

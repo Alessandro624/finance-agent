@@ -1,0 +1,56 @@
+from eval.run_eval import checked_budget, score
+from eval.month_scoring import score_month
+
+
+def test_exact_amount():
+    q = {"answer_type": "number", "expected": 100}
+    assert score(q, "$100.00")
+    assert not score(q, "$99.99")
+    assert not score(q, "-$100.00")
+
+
+def test_month_requires_a_conclusion():
+    for text in ("December 2018?", "I spent nothing in December 2018"):
+        assert not score_month("December 2018", "January 2019", text)
+
+
+def test_alerts_require_saved_budget_then_matching_check():
+    budget = {"name": "set_strategy_budget", "ok": True, "result": {"month": "2019-10", "strategy": "50/30/20", "limits": {"dining": 10}}}
+    alerts = {"name": "check_alerts", "ok": True, "result": {"month": "2019-10", "details": [{"category": "dining", "status": "exceeded"}]}}
+    params = dict(month="2019-10", strategy="50/30/20", limits={"dining": 10})
+    assert checked_budget([budget, alerts], ["dining"], **params)
+    assert not checked_budget([alerts, budget], ["dining"], **params)
+    assert not checked_budget([budget, alerts], [], **params)
+
+    alerts["result"]["month"] = "2019-09"
+    assert not checked_budget([budget, alerts], ["dining"], **params)
+
+
+def test_format_is_specific_to_answer_type():
+    from eval.run_eval import evaluation_question
+
+    assert "None" not in evaluation_question(dict(question="Total?", answer_type="number"))
+    assert "None" in evaluation_question(dict(question="Which?", answer_type="category_set"))
+    assert evaluation_question({"question": "Explain"}) == "Explain"
+
+
+def test_incomplete_budget_is_not_a_tool_choice_error():
+    from types import SimpleNamespace
+    from eval.run_eval import error_category
+
+    check = dict(month="2019-09", strategy="historical", limits={"transport": 185, "dining": 8})
+    saved = dict(check, limits={"dining": 8})
+    turn = SimpleNamespace(stopped="answer", tool_calls=[dict(name="set_budget", ok=True, result=saved)])
+    assert error_category(turn, dict(budget_check=check, expected=["transport"]), False) == "budget_limits_mismatch"
+
+
+def test_repeated_savings_target():
+    q = dict(answer_type="number", expected=300.08, question="How much per month to save $4201?")
+    answer = "You would need to save approximately **$300.08** per month from now " "until December 31, 2020, to reach your goal of $4201 by that date."
+    assert score(q, answer)
+    assert score(q, "For a target of 4,201 USD, save $300.08 per month.")
+    assert not score(q, answer.replace("300.08", "300.07"))
+    assert not score(q, answer.replace("4201", "4202"))
+    assert not score(q, "Your goal is $4201.")
+    assert not score(q, "$300.08 or $4201 per month")
+    assert not score(q, "Save $4201 per month to reach your goal of $300.08.")

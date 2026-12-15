@@ -69,10 +69,8 @@ def ingest_file(filename: str) -> dict:
     Args:
         filename: name of a file in the statements folder, e.g. "user_1971.csv"
     """
-    path = (config.STATEMENTS / Path(filename).name).resolve()      # only the statements folder
-    if not path.exists():
-        available = sorted(p.name for p in config.STATEMENTS.glob("*") if p.suffix in {".csv", ".json"})
-        return {"error": f"File '{filename}' not found. Available files: {available}"}
+    from src.ingestion.access import owned_statement
+    path = owned_statement(config.STATEMENTS, os.environ.get("FINANCE_USER", ""), filename)
     return pipeline.ingest_file(conn(), path)
 
 
@@ -101,12 +99,24 @@ def get_summary(start: str | None = None, end: str | None = None, group_by: Grou
     spending per month (avg_net_per_month).
 
     Args:
-        start: first day, YYYY-MM-DD (default: first day of the month of `end`)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: first day of the month of `end`)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         group_by: breakdown dimension, or null for the totals only
         category: restrict to one category
     """
     return reports.summary(conn(), start, end, group_by, category)
+
+
+@tool
+def compare_months(month_a: str, month_b: str) -> dict:
+    """Compare net spending (purchases minus refunds) in two calendar months.
+    Returns higher_month, both totals, absolute difference and whether they are equal.
+
+    Args:
+        month_a: first calendar month, YYYY-MM
+        month_b: second calendar month, YYYY-MM
+    """
+    return reports.compare_months(conn(), month_a, month_b)
 
 
 @tool
@@ -115,8 +125,8 @@ def get_top_expenses(start: str | None = None, end: str | None = None, n: int = 
     """The n largest single purchases of a period (not category totals: use get_summary for those).
 
     Args:
-        start: first day, YYYY-MM-DD (default: first day of the month of `end`)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: first day of the month of `end`)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         n: how many purchases to return (max 20)
         category: restrict to one category
     """
@@ -131,8 +141,8 @@ def find_transactions(start: str | None = None, end: str | None = None, category
     Returns how many match and the most recent ones. Use get_summary for totals, not this tool.
 
     Args:
-        start: first day, YYYY-MM-DD (default: all history, or the month of `end` if only end is given)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: all history, or the month of `end` if only end is given)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         category: spending category (refunds are not a category: get_summary reports them)
         text: substring of the description; 'a|b' matches either
         city: substring of the merchant city
@@ -162,7 +172,8 @@ def partition_budget(strategy: Strategy = "50/30/20", income: float | None = Non
 
 @tool
 def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -> dict:
-    """SAVE the monthly limits of a month, replacing the existing ones. Ask the user to confirm first.
+    """Save custom monthly limits supplied by the user. Replaces all previous limits.
+    For a standard strategy use set_strategy_budget instead. Requires confirmation.
 
     Args:
         month: YYYY-MM
@@ -170,6 +181,25 @@ def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -
         strategy: label of where the limits come from, e.g. "50/30/20"
     """
     return budget.set_budget(conn(), month, limits, strategy)
+
+
+@tool
+def set_strategy_budget(month: str, strategy: Strategy = "50/30/20") -> dict:
+    """Calculate and save all category limits for a strategy in one operation.
+    Use this when the user asks to apply a strategy to a month. Requires confirmation.
+    For a preview only, use partition_budget.
+
+    Args:
+        month: YYYY-MM
+        strategy: budget strategy to apply"""
+    plan = budget.partition_budget(conn(), strategy)
+    return budget.set_budget(conn(), month, {a["category"]: a["limit"] for a in plan["allocations"]}, strategy)
+
+
+@tool
+def preview_savings_goal(target: float, deadline: str, already_saved: float = 0.0) -> dict:
+    """Calculate the required monthly savings without creating or changing a goal."""
+    return savings.preview_goal(target, deadline, already_saved)
 
 
 @tool

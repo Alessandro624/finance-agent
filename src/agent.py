@@ -98,6 +98,8 @@ class Agent:
 
     # ------------------------------------------------------------------ tools
     def _execute(self, name: str, args: dict) -> tuple[object, bool]:
+        if not isinstance(args, dict):
+            return {"error": "Arguments must be an object."}, False
         if name in self.confirm_tools and not self.confirm(name, args):
             return {"error": "The user did NOT confirm this action. Do not retry it; ask what to change."}, False
         if name == "remember":
@@ -108,8 +110,6 @@ class Agent:
             # small models often call a listed skill as if it were a tool: load it instead of failing
             return {**skills.load(name), "note": f"'{name}' is a skill, not a tool: follow these "
                     "instructions using the available tools."}, True
-        if not isinstance(args, dict):
-            return {"error": "Arguments must be an object."}, False
         result = self.mcp.call(name, args)
         return result, not (isinstance(result, dict) and "error" in result)
 
@@ -117,7 +117,7 @@ class Agent:
     def chat(self, user_text: str) -> TurnResult:
         self.messages.append({"role": "user", "content": user_text})
         turn = TurnResult(answer="")
-        evidence = [m["content"] for m in self.messages if m["role"] == "user"]
+        evidence = [user_text]
         seen: dict[str, int] = {}
 
         for step in range(self.max_steps):
@@ -146,6 +146,9 @@ class Agent:
                         self.log("verifier", bad)
                         continue
                     turn.unsupported_numbers = bad
+                    if self.verify and bad:
+                        turn.stopped = "unsupported"
+                        answer = "I could not verify the numerical answer from the available evidence."
                 turn.answer = answer
                 self.messages.append({"role": "assistant", "content": answer})
                 return turn
@@ -157,13 +160,20 @@ class Agent:
                 name, args = call["function"]["name"], call["function"]["arguments"]
                 key = guardrails.describe_call(name, args)
                 seen[key] = seen.get(key, 0) + 1
-                result, ok = self._execute(name, args)
+                if turn.stopped == "loop" or seen[key] >= 3 or (seen[key] > 1 and name in {
+                    "set_strategy_budget", "set_budget", "add_transaction", "create_savings_goal",
+                    "add_savings_contribution", "ingest_file", "remember"}):
+                    result, ok = {"error": "Repeated action blocked."}, False
+                    turn.stopped = "loop"
+                else:
+                    result, ok = self._execute(name, args)
                 self.log("tool", key, result)
                 turn.tool_calls.append({"name": name, "arguments": args, "ok": ok, "result": result})
                 rendered = guardrails.render_result(name, result, untrusted=self.untrusted)
-                evidence.append(rendered)
+                if ok:
+                    evidence.append(rendered)
                 self.messages.append({"role": "tool", "tool_call_id": call["id"], "name": name, "content": rendered})
-            if max(seen.values()) >= 3:
+            if turn.stopped == "loop" or max(seen.values()) >= 3:
                 turn.stopped = "loop"
                 break
         else:
@@ -181,5 +191,8 @@ def open_user(user: int, db_dir: Path | None = None, ingest: bool = True, kb_dir
     db.init_user(user, db_dir).close()
     client = FinanceMCP(user, db_dir, kb_dir).start()
     if ingest:
-        client.call("ingest_file", {"filename": f"user_{user}.csv"})
+        result = client.call("ingest_file", {"filename": f"user_{user}.csv"})
+        if not isinstance(result, dict) or "error" in result:
+            client.close()
+            raise RuntimeError(f"Statement ingestion failed: {result}")
     return client

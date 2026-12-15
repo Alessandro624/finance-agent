@@ -98,11 +98,12 @@ def questions_for(user: int, rng: random.Random) -> list[dict]:
         exceeded = sorted(r["category"] for r in alerts.check_alerts(conn, "2019-10")["details"]
                           if r["status"] == "exceeded")
         q("alerts_oct", "Set my October 2019 budget with the 50/30/20 rule and tell me which categories "
-                        "I have already exceeded.", exceeded, "category_set")
+                        "I have already exceeded.", exceeded, "category_set",
+          budget_check={"month": "2019-10", "strategy": "50/30/20", "limits": {a["category"]: a["limit"] for a in b["allocations"]}})
         conn.close()
     target = rng.choice([2400, 3600, 5000, 6000])
     q("savings_goal", f"I want to save ${target} for a new car by 2020-12-31. How much do I need to put "
-                      f"aside each month?", round(target / 14, 2), "number")
+                      f"aside each month?", ((target * 100 + 13) // 14) / 100, "number")
     return out
 
 

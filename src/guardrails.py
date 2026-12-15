@@ -9,7 +9,7 @@ import json
 import re
 from collections.abc import Callable
 
-CONFIRM_TOOLS = {"set_budget", "add_transaction", "create_savings_goal", "add_savings_contribution"}
+CONFIRM_TOOLS = {"set_strategy_budget", "set_budget", "add_transaction", "create_savings_goal", "add_savings_contribution", "ingest_file", "remember"}
 MAX_RESULT_CHARS = 3500
 
 
@@ -23,7 +23,7 @@ def render_result(name: str, result, untrusted: bool = True) -> str:
 
 
 def describe_call(name: str, args: dict) -> str:
-    return f"{name}({json.dumps(args, ensure_ascii=False)})"
+    return f"{name}({json.dumps(args, ensure_ascii=False, sort_keys=True)})"
 
 
 def auto_confirm(answer: bool) -> Callable[[str, dict], bool]:
@@ -71,7 +71,7 @@ def numbers_in(text: str) -> list[float]:
 
 def _supported(v: float, evidence: list[float]) -> bool:
     for e in evidence:
-        for x in (e, -e):
+        for x in (e,):
             if abs(v - x) < 0.006 or round(x) == v or round(x, 1) == v or abs(v - x) <= 0.5 and v == int(v):
                 return True
     return False

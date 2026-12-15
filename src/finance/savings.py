@@ -27,6 +27,18 @@ def average_surplus(conn: sqlite3.Connection, months: int = 3) -> int | None:
     return income - round(spent / months)
 
 
+def preview_goal(target: float, deadline: str, already_saved: float = 0.0) -> dict:
+    if not all(math.isfinite(v) for v in (target, already_saved)) or target <= 0 or already_saved < 0:
+        raise ValueError("Invalid savings amounts.")
+    end = to_date(deadline)
+    if end <= config.TODAY:
+        raise ValueError("Deadline must be in the future.")
+    months = months_between(config.TODAY, end)
+    remaining = max(0, cents(target) - cents(already_saved))
+    return {"target": dollars(cents(target)), "remaining": dollars(remaining), "deadline": str(end),
+            "months_left": months, "required_per_month": dollars(math.ceil(remaining / max(1, months)))}
+
+
 def create_goal(conn: sqlite3.Connection, name: str, target: float, deadline: str,
                 already_saved: float = 0.0) -> dict:
     deadline_d = to_date(deadline)
@@ -64,12 +76,24 @@ def goal_progress(conn: sqlite3.Connection, name: str) -> dict:
     required = math.ceil(remaining / months_left) if months_left else remaining
     surplus = average_surplus(conn)
 
+    # Earliest deadline first; reserve the monthly requirement of earlier goals.
+    available = surplus
+    if surplus is not None:
+        earlier = conn.execute("""SELECT g.target_cents, g.deadline,
+            COALESCE(SUM(c.amount_cents), 0) AS saved
+            FROM savings_goals g LEFT JOIN savings_contributions c ON c.goal_id = g.id
+            WHERE g.deadline < ? OR (g.deadline = ? AND g.id < ?) GROUP BY g.id""",
+            (goal["deadline"], goal["deadline"], goal["id"]))
+        reserved = sum(math.ceil(max(0, r["target_cents"] - r["saved"]) /
+                       max(1, months_between(config.TODAY, date.fromisoformat(r["deadline"])))) for r in earlier)
+        available = max(0, surplus - reserved)
+
     if remaining == 0:
         status, eta = "reached", None
-    elif surplus is None or surplus <= 0:
+    elif available is None or available <= 0:
         status, eta = "not_reachable_at_current_pace", None
     else:
-        months_needed = math.ceil(remaining / surplus)
+        months_needed = math.ceil(remaining / available)
         eta = shift_month(config.TODAY.strftime("%Y-%m"), months_needed)
         status = "on_track" if months_needed <= months_left else "behind"
     return {
@@ -78,6 +102,7 @@ def goal_progress(conn: sqlite3.Connection, name: str) -> dict:
         "deadline": goal["deadline"], "months_left": months_left,
         "required_per_month": dollars(required),
         "avg_monthly_surplus_last_3m": dollars(surplus) if surplus is not None else None,
+        "allocated_monthly_surplus": dollars(available) if available is not None else None,
         "status": status, "estimated_completion_month": eta,
     }
 
