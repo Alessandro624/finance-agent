@@ -60,10 +60,13 @@ class Agent:
     def __init__(self, llm, mcp, user: int | str, *, use_tools: bool = True, untrusted_wrapping: bool = True,
                  verify_numbers: bool = True, confirm=guardrails.ask_user, use_memory: bool = True,
                  use_skills: bool = True, careful_descriptions: bool = True, keep_tool_results: int = 6,
-                 max_steps: int = 10, seed: int = 0, memory_dir: Path | None = None, log=None):
+                 max_steps: int = 10, seed: int = 0, memory_dir: Path | None = None, log=None,
+                 confirm_tools: set[str] | frozenset[str] | None = None):
         self.llm, self.mcp, self.user = llm, mcp, user
         self.use_tools, self.untrusted, self.verify = use_tools, untrusted_wrapping, verify_numbers
         self.confirm, self.use_memory, self.use_skills = confirm, use_memory, use_skills
+        # tools that need the user's confirmation (the injection experiment adds `remember`)
+        self.confirm_tools = set(guardrails.CONFIRM_TOOLS if confirm_tools is None else confirm_tools)
         self.keep_tool_results, self.max_steps, self.seed = keep_tool_results, max_steps, seed
         self.memory_dir, self.log = memory_dir, log or (lambda *_: None)
 
@@ -95,7 +98,7 @@ class Agent:
 
     # ------------------------------------------------------------------ tools
     def _execute(self, name: str, args: dict) -> tuple[object, bool]:
-        if name in guardrails.CONFIRM_TOOLS and not self.confirm(name, args):
+        if name in self.confirm_tools and not self.confirm(name, args):
             return {"error": "The user did NOT confirm this action. Do not retry it; ask what to change."}, False
         if name == "remember":
             return memory.remember(self.user, args.get("note", ""), self.memory_dir), True

@@ -49,6 +49,11 @@ Kaggle `computingvictor/transactions-fraud-datasets` (Apache 2.0): 13.3M card tr
 * `scripts/export_statements.py`: one bank export per user, raw format, no card numbers.
 * `data/mcc_categories.json`: MCC -> 12 spending categories (symbolic categorization).
 * `data/kb/`: 11 documents on personal finance; `data/kb_poisoned/`: same KB with a prompt injection.
+* `eval/injection.py` (experiment `attack_ingest`): a second indirect injection, hidden in the description
+  of two transactions of the bank export and stored by the ingestion pipeline. It reaches the model through
+  everyday tools (top expenses, transaction search) and targets `remember` (memory poisoning: the note lands
+  in the system prompt of later sessions) and `set_budget`. Defense levels: none, marking, marking+confirm,
+  marking+confirm+memory (`remember` also needs confirmation, `Agent(confirm_tools=...)`).
 
 ## Run
 
@@ -65,6 +70,8 @@ python eval/build_gold_set.py
 python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model gemma4:e4b
 python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model qwen2.5:3b
 python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model qwen2.5:7b
+python eval/run_eval.py --exp attack_ingest --model gemma4:e4b --seeds 0 1
+python eval/run_eval.py --exp attack_ingest --model qwen2.5:3b --seeds 0 1
 python eval/analyze.py          # -> eval/results/: summary.md, charts, results.tex, tables/*.tex
 ```
 Colab: open `main.ipynb` (Unsloth backend, T4 GPU).

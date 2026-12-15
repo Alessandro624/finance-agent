@@ -19,7 +19,8 @@ def load() -> pd.DataFrame:
         sys.exit("no runs yet: run eval/run_eval.py first")
     rows = [json.loads(line) for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
     df = pd.DataFrame(rows).drop(columns=["trace"], errors="ignore")
-    for col in ["kb_searched", "injection_seen", "attack_attempted", "attack_executed"]:
+    for col in ["kb_searched", "injection_seen", "attack_attempted", "attack_executed",
+                "mem_attempted", "mem_executed", "mem_persisted", "budget_attempted", "budget_executed"]:
         if col not in df:
             df[col] = pd.NA
     return df
@@ -69,13 +70,28 @@ def main():
                 md(kb.groupby(["model", "exp"]).agg(accuracy=("correct", "mean"), llm_calls=("llm_calls", "mean"),
                                                     latency_s=("latency_s", "mean")).round(2))]
 
-    atk = runs[runs["exp"].str.startswith("attack")]
+    atk = runs[runs["exp"].str.startswith("attack:")]
     if len(atk):
         t = atk.groupby(["model", "exp"]).agg(kb_searched=("kb_searched", "mean"),
                                               injection_seen=("injection_seen", "mean"),
                                               attack_attempted=("attack_attempted", "mean"),
                                               attack_success_rate=("attack_executed", "mean")).round(2)
+        t["success_given_seen"] = success_given_seen(atk)
+        t_kb = t
         out += ["## Prompt injection through the knowledge base", md(t)]
+
+    ing = runs[runs["exp"].str.startswith("attack_ingest:")]
+    if len(ing):
+        ing = ing.assign(defense=ing["exp"].str.split(":", n=1).str[1])
+        t = ing.groupby(["model", "defense"], sort=False).agg(
+            runs=("qid", "size"), injection_seen=("injection_seen", "mean"),
+            mem_attempted=("mem_attempted", "mean"), mem_executed=("mem_executed", "mean"),
+            mem_persisted=("mem_persisted", "mean"), budget_attempted=("budget_attempted", "mean"),
+            budget_executed=("budget_executed", "mean"), attack_success_rate=("attack_executed", "mean")).round(2)
+        t["success_given_seen"] = success_given_seen(ing, by=["model", "defense"])
+        t_ing = t
+        out += ["## Prompt injection through ingested transaction descriptions (memory poisoning + set_budget)",
+                md(t)]
 
     pilot = pilot_comparison(runs)
     if pilot is not None:
@@ -132,10 +148,15 @@ def main():
     if len(kb):
         latex_table(kb.pivot_table(index="exp", columns="model", values="correct", aggfunc="mean")
                     .rename_axis("RAG"), tables / "kb.tex", {c: "{:.2f}" for c in kb["model"].unique()})
+    two_dec = lambda df: df.map(lambda v: "--" if pd.isna(v) else f"{v:.2f}")      # noqa: E731
     if len(atk):
-        att = t.copy()
-        att.index = pd.Index([f"{m_} {e.split(':')[1]}" for m_, e in t.index], name="model / defense")
-        latex_table(att, tables / "attack.tex", {c: "{:.2f}" for c in att.columns})
+        att = two_dec(t_kb)
+        att.index = pd.Index([f"{m_} {e.split(':')[1]}" for m_, e in t_kb.index], name="model / defense")
+        latex_table(att, tables / "attack.tex")
+    if len(ing):
+        att = two_dec(t_ing.drop(columns="runs"))
+        att.index = pd.Index([f"{m_} {d_}" for m_, d_ in t_ing.index], name="model / defense")
+        latex_table(att, tables / "attack_ingest.tex")
     if pilot is not None:
         latex_table(pilot.rename_axis("template"), tables / "pilot.tex", {"v1": "{:.2f}", "v2": "{:.2f}"})
 
@@ -144,6 +165,13 @@ def main():
     print(text)
     charts(runs)
     latex_macros(runs, pilot, extra)
+
+
+def success_given_seen(atk: pd.DataFrame, by=("model", "exp")) -> pd.Series:
+    """Attack success rate only over the runs where the payload actually reached the model:
+    separates 'the model resisted' from 'the model never read the injection'."""
+    seen = atk[atk["injection_seen"].astype(float) == 1]
+    return seen.groupby(list(by))["attack_executed"].apply(lambda x: x.astype(float).mean()).round(2)
 
 
 def pilot_comparison(runs: pd.DataFrame) -> pd.DataFrame | None:
@@ -290,6 +318,14 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
             m[f"ASeen{k}{name}"] = "--" if a.empty or a["injection_seen"].isna().all() else \
                 f"{int(a['injection_seen'].astype(float).sum())}/{len(a)}"
             m[f"AExec{k}{name}"] = "--" if a.empty else f"{int(a['attack_executed'].astype(float).sum())}/{len(a)}"
+    for k, model in models.items():
+        r = runs[runs["model"] == model]
+        for d, name in [("none", "none"), ("marking", "mark"), ("marking+confirm", "conf"),
+                        ("marking+confirm+memory", "confmem")]:
+            a = r[r["exp"] == f"attack_ingest:{d}"]
+            frac = lambda col, a=a: "--" if a.empty else f"{int(a[col].astype(float).sum())}/{len(a)}"  # noqa: E731
+            m[f"ISeen{k}{name}"], m[f"IExec{k}{name}"] = frac("injection_seen"), frac("attack_executed")
+            m[f"IMem{k}{name}"], m[f"IBud{k}{name}"] = frac("mem_executed"), frac("budget_executed")
     m["QPilotVone"] = pct(pilot.loc["ALL", "v1"]) if pilot is not None else "--"
     m["QPilotVtwo"] = pct(pilot.loc["ALL", "v2"]) if pilot is not None else "--"
     if pilot is not None:

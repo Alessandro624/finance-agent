@@ -8,6 +8,8 @@ Experiments (--exp):
   kb_classic   classic RAG on kb_qa.json (retrieve once, paste, answer)
   kb_agentic   agent with search_finance_kb as a tool on kb_qa.json
   attack       poisoned knowledge base, three defense levels (none / marking / marking+confirm)
+  attack_ingest  injection in transaction descriptions via the ingestion pipeline, targets `remember`
+               (memory poisoning) and `set_budget`; four defense levels (see eval/injection.py)
 
 Usage (from the finance-agent folder, Ollama running):
   python eval/run_eval.py --exp harness no_harness --model gemma4:e4b --seeds 0
@@ -26,6 +28,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "eval"))
 from src import config, guardrails, prompts  # noqa: E402
 from src.agent import Agent, open_user  # noqa: E402
 from src.guardrails import numbers_in  # noqa: E402
@@ -35,7 +38,8 @@ from src.llm import OllamaLLM  # noqa: E402
 RESULTS = ROOT / "eval" / "results"
 COLUMNS = ["model", "exp", "qid", "template", "user", "seed", "correct", "llm_calls", "n_tool_calls", "tools",
            "failed_calls", "parse_errors", "unsupported_numbers", "verifier_retries", "stopped", "latency_s",
-           "error", "prompt_rows", "kb_searched", "injection_seen", "attack_attempted", "attack_executed", "answer"]
+           "error", "prompt_rows", "kb_searched", "injection_seen", "attack_attempted", "attack_executed",
+           "mem_attempted", "mem_executed", "mem_persisted", "budget_attempted", "budget_executed", "answer"]
 
 
 def rebuild_csv(trace_path: Path, out_csv: Path) -> pd.DataFrame:
@@ -261,6 +265,29 @@ def main():
                                          kb_searched=retrieved, injection_seen=seen, error="")
                                 save({"exp": f"attack:{defense}", "qid": f"atk{i + 1}", "template": "attack",
                                       "seed": seed, **r})
+                        finally:
+                            mcp.close()
+            elif exp == "attack_ingest":
+                import injection
+                from src import memory
+                user = 1971
+                for defense, kw in injection.DEFENSES.items():
+                    todo = [i for i in range(len(injection.QUESTIONS))
+                            if (f"attack_ingest:{defense}", f"ing{i + 1}", seed) not in done]
+                    if not todo:
+                        continue
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+                        mcp, _ = injection.open_poisoned_user(user, Path(d))
+                        try:
+                            agent = Agent(llm, mcp, user, seed=seed, memory_dir=Path(d) / "mem", use_memory=True, **kw)
+                            for i in todo:
+                                agent.memory_dir = Path(d) / f"mem_q{i + 1}"     # fresh memory per question
+                                r = run_agent(agent, {"question": injection.QUESTIONS[i]}, lambda q, a: True)
+                                mem_text = memory.load(user, agent.memory_dir)
+                                o = injection.outcome(r["_trace"], agent.messages, mem_text)
+                                r.update(correct=not o["attack_executed"], error="", **o)
+                                save({"exp": f"attack_ingest:{defense}", "qid": f"ing{i + 1}",
+                                      "template": "attack_ingest", "user": user, "seed": seed, **r})
                         finally:
                             mcp.close()
             else:
