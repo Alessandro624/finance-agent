@@ -50,8 +50,9 @@ def main():
         # fair comparison harness vs no harness: only the questions the baseline can answer
         keys = ["model", "qid", "seed"]
         scoped = numeric.merge(numeric.loc[numeric["exp"] == "no_harness", keys].drop_duplicates(), on=keys)
-        fair = scoped.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)
-        out += ["## Same questions, with and without harness (month-scoped templates)", md(fair)]
+        if not scoped.empty:
+            fair = scoped.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)
+            out += ["## Same questions, with and without harness (month-scoped templates)", md(fair)]
 
         per_t = numeric[numeric["exp"] == "harness"].pivot_table(index="template", columns="model", values="correct", aggfunc="mean").round(2)
         out += ["## Full harness: accuracy per template", md(per_t)]
@@ -129,13 +130,13 @@ def main():
     )
     users = sorted(runs.loc[runs["exp"] == "harness", "user"].dropna().astype(int).unique())
     if users:
-        ing, ing_table = ingestion_stats(users)
+        statement_stats, ing_table = ingestion_stats(users)
         extra.update(
-            IngestRows=num(ing["rows"]),
-            IngestInserted=num(ing["inserted"]),
-            IngestRejectedPct=f"{ing['rejected_pct']:.1f}\\%",
-            IngestMccPct=f"{ing['mcc_pct']:.1f}\\%",
-            IngestReimport=str(ing["reimport_inserted"]),
+            IngestRows=num(statement_stats["rows"]),
+            IngestInserted=num(statement_stats["inserted"]),
+            IngestRejectedPct=f"{statement_stats['rejected_pct']:.1f}\\%",
+            IngestMccPct=f"{statement_stats['mcc_pct']:.1f}\\%",
+            IngestReimport=str(statement_stats["reimport_inserted"]),
         )
         out += ["## Ingestion of the evaluation users' exports", md(ing_table)]
         latex_table(ing_table, tables / "ingestion.tex")
@@ -405,8 +406,8 @@ def charts(runs: pd.DataFrame):
         return
     plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.right": False})
     numeric = runs[runs["exp"].isin(["harness", "no_harness", "vague", "no_verifier"])]
-    if len(numeric):
-        scoped_ids = numeric.loc[numeric["exp"] == "no_harness", "qid"].unique()
+    scoped_ids = numeric.loc[numeric["exp"] == "no_harness", "qid"].unique()
+    if len(scoped_ids):
         sub = numeric[numeric["qid"].isin(scoped_ids)]
         acc = sub.groupby(["model", "exp"])["correct"].mean().unstack()
         order = [c for c in ["no_harness", "vague", "no_verifier", "harness"] if c in acc.columns]
