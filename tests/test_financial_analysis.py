@@ -1,11 +1,14 @@
 from contextlib import closing
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from src import config
+from src.finance.forecast import forecast_spending
 from src.finance.insights import get_spending_insights
 from src.finance.periods import PeriodError
+from src.finance.simulation import simulate_spending
 from src.ingestion.pipeline import add_transaction
 from src.store import db
 
@@ -143,4 +146,164 @@ def test_insights_read_only(statement):
     before = statement.total_changes
     statement.execute("PRAGMA query_only = ON")
     get_spending_insights(statement, "2019-09", "2019-10")
+    assert statement.total_changes == before
+
+
+def test_forecast_default_three_complete_months(statement):
+    add_rows(statement, ("2019-07-31", 900, "home"), ("2019-08-01", 27, "dining"))
+    result = forecast_spending(statement)
+    assert result["method"] == "simple_moving_average"
+    assert result["currency"] == "USD"
+    assert result["category"] is None
+    assert (result["history_months"], result["months_ahead"]) == (3, 1)
+    assert result["history_net"] == {"2019-08": 27, "2019-09": 140, "2019-10": 133}
+    assert result["forecast_start"] == result["forecast_end"] == "2019-11"
+    assert result["monthly_forecast"] == result["total_forecast"] == 100
+
+
+def test_forecast_category_across_year_end(statement):
+    result = forecast_spending(statement, history_months=2, months_ahead=3, category="groceries")
+    assert result["category"] == "groceries"
+    assert (result["history_months"], result["months_ahead"]) == (2, 3)
+    assert result["history_net"] == {"2019-09": 80, "2019-10": 120}
+    assert (result["forecast_start"], result["forecast_end"]) == ("2019-11", "2020-01")
+    assert (result["monthly_forecast"], result["total_forecast"]) == (100, 300)
+
+
+def test_forecast_excludes_partial_month_and_later_transactions(statement, monkeypatch):
+    monkeypatch.setattr(config, "TODAY", date(2019, 10, 15))
+    result = forecast_spending(statement, history_months=1)
+    assert result["history_net"] == {"2019-09": 140}
+    assert result["forecast_start"] == "2019-11"
+    assert result["monthly_forecast"] == 140
+
+
+@pytest.mark.parametrize("category, september, october, average", [
+    ("transport", 20, 0, 10),
+    ("travel", 0, 3, 1.50),
+    ("home", 0, 0, 0),
+])
+def test_forecast_absent_category_counts_as_zero(statement, category, september, october, average):
+    result = forecast_spending(statement, history_months=2, category=category)
+    assert result["history_net"] == {"2019-09": september, "2019-10": october}
+    assert result["monthly_forecast"] == average
+
+
+def test_forecast_missing_month_inside_window(conn):
+    add_rows(conn, ("2019-08-01", 40, "dining"), ("2019-10-01", 80, "dining"))
+    with pytest.raises(ValueError, match="Insufficient data.*2019-09"):
+        forecast_spending(conn)
+
+
+def test_forecast_refunds_can_exceed_purchases(conn):
+    add_rows(conn, ("2019-09-01", 10, "dining"), ("2019-09-02", -20, "dining"),
+             ("2019-10-01", 30, "dining"))
+    result = forecast_spending(conn, history_months=2)
+    assert result["history_net"] == {"2019-09": -10, "2019-10": 30}
+    assert result["monthly_forecast"] == 10
+
+
+@pytest.mark.parametrize("october, monthly, total", [(1.01, 1.00, 3.00), (1.03, 1.02, 3.06)])
+def test_forecast_rounds_monthly_average_before_multiplying(conn, october, monthly, total):
+    add_rows(conn, ("2019-09-01", 1, "dining"), ("2019-10-01", october, "dining"))
+    result = forecast_spending(conn, history_months=2, months_ahead=3)
+    assert (result["monthly_forecast"], result["total_forecast"]) == (monthly, total)
+
+
+@pytest.mark.parametrize("parameter", ["history_months", "months_ahead"])
+@pytest.mark.parametrize("invalid", [0, -1, 1.5, True, "2"])
+def test_forecast_invalid_duration(statement, parameter, invalid):
+    with pytest.raises(ValueError, match=parameter):
+        forecast_spending(statement, **{parameter: invalid})
+
+
+def test_forecast_unknown_category(statement):
+    with pytest.raises(ValueError, match="Unknown category"):
+        forecast_spending(statement, history_months=2, category="invalid")
+
+
+def test_forecast_read_only(statement):
+    before = statement.total_changes
+    statement.execute("PRAGMA query_only = ON")
+    forecast_spending(statement, history_months=2, months_ahead=3)
+    assert statement.total_changes == before
+
+
+def test_simulation_six_months_after_refunds(statement):
+    result = simulate_spending(statement, "2019-09", "groceries", 20, months=6)
+    assert (result["month"], result["category"], result["currency"]) == ("2019-09", "groceries", "USD")
+    assert (result["reduction_pct"], result["months"]) == (20, 6)
+    assert (result["base_net"], result["simulated_net"]) == (80, 64)
+    assert result["difference"] == -16
+    assert (result["monthly_savings"], result["total_savings"]) == (16, 96)
+
+
+@pytest.mark.parametrize("pct, simulated, savings", [(0, 40, 0), (12.5, 35, 5), (100, 0, 40)])
+def test_simulation_default_month_and_percentages(statement, pct, simulated, savings):
+    result = simulate_spending(statement, "2019-09", "dining", pct)
+    assert result["months"] == 1
+    assert (result["base_net"], result["simulated_net"]) == (40, simulated)
+    assert result["difference"] == -savings
+    assert result["monthly_savings"] == result["total_savings"] == savings
+
+
+@pytest.mark.parametrize("base, simulated, monthly, total", [
+    (1.01, 0.51, 0.50, 3.00),
+    (1.03, 0.51, 0.52, 3.12),
+])
+def test_simulation_rounds_monthly_savings_before_multiplying(conn, base, simulated, monthly, total):
+    add_rows(conn, ("2019-09-01", base, "groceries"))
+    result = simulate_spending(conn, "2019-09", "groceries", 50, months=6)
+    assert result["simulated_net"] == simulated
+    assert result["difference"] == -monthly
+    assert (result["monthly_savings"], result["total_savings"]) == (monthly, total)
+
+
+def test_simulation_absent_category_in_populated_month(statement):
+    result = simulate_spending(statement, "2019-09", "travel", 20, months=6)
+    assert result["base_net"] == result["simulated_net"] == 0
+    assert result["difference"] == result["monthly_savings"] == result["total_savings"] == 0
+
+
+@pytest.mark.parametrize("refund, base", [(-10, 0), (-15, -5)])
+def test_simulation_nonpositive_net_spending(conn, refund, base):
+    add_rows(conn, ("2019-09-01", 10, "dining"), ("2019-09-02", refund, "dining"))
+    result = simulate_spending(conn, "2019-09", "dining", 50, months=3)
+    assert result["base_net"] == result["simulated_net"] == base
+    assert result["difference"] == result["monthly_savings"] == result["total_savings"] == 0
+    if base < 0:
+        assert result["note"]
+
+
+@pytest.mark.parametrize("pct", [-0.01, 100.01, True, "20", None, float("nan"), float("inf")])
+def test_simulation_invalid_percentage(statement, pct):
+    with pytest.raises(ValueError, match="reduction_pct"):
+        simulate_spending(statement, "2019-09", "groceries", pct)
+
+
+@pytest.mark.parametrize("months", [0, -1, 1.5, True, "6"])
+def test_simulation_invalid_duration(statement, months):
+    with pytest.raises(ValueError, match="months"):
+        simulate_spending(statement, "2019-09", "groceries", 20, months=months)
+
+
+@pytest.mark.parametrize("month, error, message", [
+    ("2019-08", ValueError, "Insufficient data.*2019-08"),
+    ("2019-11", ValueError, "future month"),
+    ("2019-9", PeriodError, "Invalid month"),
+])
+def test_simulation_invalid_reference_month(statement, month, error, message):
+    with pytest.raises(error, match=message):
+        simulate_spending(statement, month, "groceries", 20)
+
+
+def test_simulation_unknown_category(statement):
+    with pytest.raises(ValueError, match="Unknown category"):
+        simulate_spending(statement, "2019-09", "invalid", 20)
+
+
+def test_simulation_read_only(statement):
+    before = statement.total_changes
+    statement.execute("PRAGMA query_only = ON")
+    simulate_spending(statement, "2019-09", "groceries", 20, months=6)
     assert statement.total_changes == before
