@@ -13,6 +13,9 @@ class ReadOnlyMCP:
     allowed = {
         "get_summary",
         "compare_months",
+        "get_spending_insights",
+        "forecast_spending",
+        "simulate_spending",
         "get_top_expenses",
         "find_transactions",
         "partition_budget",
@@ -39,6 +42,13 @@ class ReadOnlyMCP:
 
 def budget_request(text):
     import re
+
+    if re.search(
+        r"\b(?:what[ -]if|simulate|run a simulation|change if|"
+        r"(?:how much|what) (?:would|could|will|can) (?:I|we) save)\b",
+        " ".join(text.split()), re.I,
+    ):
+        return False
 
     return re.search(r"\bbudgets?\b", text, re.I) and re.search(r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I)
 
