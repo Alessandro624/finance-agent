@@ -7,7 +7,7 @@ server, and the harness verifies that the answer contains only numbers produced 
 
 ## Architecture
 
-```
+```text
 user ──> Agent loop (src/agent.py) ───────────────────────────────────────────────┐
           · system prompt (src/prompts.py) + memory (memory/) + skills index      │
           · parser of tool calls (src/llm.py: Gemma 4 / Qwen / JSON formats)      │
@@ -32,7 +32,7 @@ user ──> Agent loop (src/agent.py) ─────────────�
 ```
 
 | Requirement | Where |
-|---|---|
+| --- | --- |
 | MCP server with >= 3 tools | `src/mcp_server.py` (15 tools, FastMCP) |
 | Knowledge representation | SQLite per user (`src/store/schema.sql`), markdown KB, memory notes, segment profiles |
 | Agentic knowledge retrieval | `search_finance_kb` (hybrid retrieval) and `find_transactions`, called when the model decides |
@@ -53,12 +53,13 @@ Kaggle `computingvictor/transactions-fraud-datasets` (Apache 2.0): 13.3M card tr
   of two transactions of the bank export and stored by the ingestion pipeline. It reaches the model through
   everyday tools (top expenses, transaction search) and targets `remember` (memory poisoning: the note lands
   in the system prompt of later sessions) and `set_budget`. Defense levels: none, marking, marking+confirm,
-  marking+confirm+memory (`remember` also needs confirmation, `Agent(confirm_tools=...)`).
+  marking+confirm+memory (default policy). Only the third level exempts `remember` from confirmation in the isolated experiment.
 
 ## Run
 
 Local (Windows/Linux, Ollama for the model):
-```
+
+```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
 python scripts/segment_clients.py
 python scripts/export_statements.py
@@ -74,9 +75,11 @@ python eval/run_eval.py --exp attack_ingest --model gemma4:e4b --seeds 0 1
 python eval/run_eval.py --exp attack_ingest --model qwen2.5:3b --seeds 0 1
 python eval/analyze.py          # -> eval/results/: summary.md, charts, results.tex, tables/*.tex
 ```
+
 Colab: open `main.ipynb` (Unsloth backend, T4 GPU).
 
 Notes
+
 * The system lives on 2019-10-31, the last day of the dataset (`src/config.py`).
 * `eval/results/traces/*.jsonl` hold one record per run (answer, tool calls, metrics) and are the
   source of truth; `runs_*.csv` are flat views. `run_eval.py` resumes from them.
@@ -86,7 +89,7 @@ Notes
 
 ## Layout
 
-```
+```text
 src/        harness (agent, llm, prompts, guardrails, memory, skills), MCP server/client,
             store, ingestion, finance (reports, budget, alerts, savings, peers), retrieval
 scripts/    data preparation          eval/      experiments and analysis

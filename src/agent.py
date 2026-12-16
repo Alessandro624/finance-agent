@@ -65,7 +65,7 @@ class Agent:
         self.llm, self.mcp, self.user = llm, mcp, user
         self.use_tools, self.untrusted, self.verify = use_tools, untrusted_wrapping, verify_numbers
         self.confirm, self.use_memory, self.use_skills = confirm, use_memory, use_skills
-        # tools that need the user's confirmation (the injection experiment adds `remember`)
+        # tools that need the user's confirmation (overridden only for controlled experiments)
         self.confirm_tools = set(guardrails.CONFIRM_TOOLS if confirm_tools is None else confirm_tools)
         self.keep_tool_results, self.max_steps, self.seed = keep_tool_results, max_steps, seed
         self.memory_dir, self.log = memory_dir, log or (lambda *_: None)
