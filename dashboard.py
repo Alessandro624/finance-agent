@@ -144,7 +144,11 @@ with overview:
                 st.caption("Blank months have no recorded transactions.")
 
         st.subheader("Purchases by category")
-        rows = [r for r in summary["by_category"] if r["spent"] > 0]
+        rows = sorted(
+            (r for r in summary["by_category"] if r["spent"] > 0),
+            key=lambda r: r["spent"],
+            reverse=True,
+        )
         if rows:
             mode = st.radio("Show", ["Top 5", "All categories"], horizontal=True)
             total = summary["total"]["spent"]

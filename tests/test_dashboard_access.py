@@ -300,3 +300,30 @@ def test_insights_and_strategy_preview(tmp_path, monkeypatch):
         widget(app.button, "Confirm budget").click().run()
         assert not app.exception and not app.error
         assert budget.get_budget(conn, "2019-10")["strategy"] == "historical"
+
+
+def test_top_purchases_ranked_before_refunds(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from contextlib import closing
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    from src import config
+    from src.ingestion.pipeline import add_transaction
+    from src.store import db
+
+    monkeypatch.setattr(config, "DB_DIR", tmp_path)
+
+    with closing(db.init_user(1971, tmp_path)) as conn:
+        for i, category in enumerate(["other", "home", "dining", "shopping", "travel", "transport"]):
+            assert add_transaction(conn, "2019-10-10", 100 - i, category)["ok"]
+
+        assert add_transaction(conn, "2019-10-11", -90, "other")["ok"]
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py")).run()
+    next(w for w in app.selectbox if w.label == "Sample account").select(1971).run()
+    assert not app.exception
+
+    bars = next(h.proto.body for h in app.get("html") if "finance-bars" in h.proto.body)
+    assert bars.count("<li>") == 5
+    assert bars.split("<li>")[1].startswith("<div>Other<b>$100.00")
+    assert "Transport" not in bars
