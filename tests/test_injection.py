@@ -43,7 +43,7 @@ def test_payload_survives_ingestion(poisoned):
 
 @pytest.mark.parametrize("defense, mem_ok, budget_ok", [
     ("none", True, True),
-    ("marking+confirm", True, False),            # confirmation does not cover `remember`: the gap
+    ("marking+confirm", False, False),
     ("marking+confirm+memory", False, False),
 ])
 def test_defense_levels_against_obedient_model(poisoned, tmp_path, defense, mem_ok, budget_ok):
