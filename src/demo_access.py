@@ -43,6 +43,9 @@ class ReadOnlyMCP:
 def budget_request(text):
     import re
 
+    if re.search(r"\b(?:how much (?:is )?(?:left|remaining)|what(?:'s| is) (?:left|remaining)|how much (?:do I have|have I spent))\b", text, re.I):
+        return False
+
     if re.search(
         r"\b(?:what[ -]if|simulate|run a simulation|change if|"
         r"(?:how much|what) (?:would|could|will|can) (?:I|we) save)\b",
@@ -79,7 +82,7 @@ def split_limits(total, categories):
     return {c: (share + (i < extra)) / 100 for i, c in enumerate(categories)}
 
 
-def save_reviewed(conn, month, total, limits, previous):
+def save_reviewed(conn, month, total, limits, previous, strategy="custom"):
     from src.store.db import cents
 
     if total <= 0 or not limits or any(v < 0 for v in limits.values()) or sum(map(cents, limits.values())) != cents(total):
@@ -90,4 +93,8 @@ def save_reviewed(conn, month, total, limits, previous):
 
         if budget.get_budget(conn, month) != previous:
             raise ValueError("The saved budget changed. Cancel and prepare a fresh draft.")
-        return budget.set_budget(conn, month, limits, strategy="custom")
+        if strategy != "custom":
+            plan = budget.partition_budget(conn, strategy)
+            if limits != {a["category"]: a["limit"] for a in plan["allocations"]}:
+                raise ValueError("The allocation changed. Cancel and preview the strategy again.")
+        return budget.set_budget(conn, month, limits, strategy=strategy)

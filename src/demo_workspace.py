@@ -16,6 +16,16 @@ from src.store import db
 
 
 class DashboardAgent(Agent):
+    def reset(self):
+        super().reset()
+        self.tools = [t for t in self.tools if t["function"]["name"] != "remember"]
+        self.messages[0]["content"] += (
+            "\nDashboard chat is read-only. Never claim to have saved changes. "
+            "For budgets, direct users to Prepare monthly budget. For goals and contributions, "
+            "use Budget & goals. For expenses use Transactions or Record expense. "
+            "For statements use Import statement. For preferences use Assistant settings."
+        )
+
     def _execute(self, name, args):
         # Notes are saved through the explicit form. Only packaged skills may be loaded.
         if name == "remember":
@@ -103,8 +113,20 @@ def transactions(user, start, end):
     with closing(db.connect(user)) as conn:
         rows = pd.read_sql_query(query + " ORDER BY date DESC, id DESC", conn, params=params)
 
-    st.caption(f"{len(rows)} transactions in the reporting month. Refunds have negative amounts.")
-    st.dataframe(rows, hide_index=True)
+    search = st.text_input("Search descriptions", key=f"ledger_search_{user}", placeholder="Merchant or description")
+    if search.strip():
+        rows = rows[rows.description.str.contains(search.strip(), case=False, regex=False, na=False)]
+    st.caption(f"{len(rows)} transactions | Net spending: ${rows.amount_usd.sum():,.2f} | Refunds are negative")
+    st.dataframe(
+        rows,
+        hide_index=True,
+        column_config={
+            "amount_usd": st.column_config.NumberColumn("Amount", format="dollar"),
+            "date": "Date",
+            "category": "Category",
+            "description": "Description",
+        },
+    )
 
 
 def goals_panel(user, goals):
