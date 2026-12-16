@@ -1,3 +1,5 @@
+import pytest
+
 from src.demo_access import ReadOnlyMCP
 
 
@@ -58,4 +60,130 @@ def test_budget_review(tmp_path):
         assert get_budget(conn, "2019-10")["limits"] == limits
 
     with closing(db.connect(5, tmp_path)) as conn:
+        assert not get_budget(conn, "2019-10")["limits"]
+
+
+@pytest.fixture
+def spending_client(tmp_path, monkeypatch):
+    from contextlib import closing
+    from src.ingestion.pipeline import add_transaction
+    from src.mcp_client import FinanceMCP
+    from src.store import db
+
+    monkeypatch.setenv("FINANCE_KB_PRELOAD", "0")
+    with closing(db.connect(1971, tmp_path)) as conn:
+        assert add_transaction(conn, "2019-09-10", 50, "dining")["ok"]
+        assert add_transaction(conn, "2019-10-10", 90, "dining")["ok"]
+
+    with FinanceMCP(1971, tmp_path) as client:
+        yield client
+
+
+def test_dashboard_spending_tools_are_read_only(spending_client, tmp_path):
+    from contextlib import closing
+    from src.store import db
+
+    gate = ReadOnlyMCP(spending_client)
+    visible = {t["function"]["name"] for t in gate.tools_for_chat_template()}
+    assert {"get_spending_insights", "forecast_spending", "simulate_spending"} <= visible
+    assert {"get_summary", "compare_months"} <= visible
+
+    with closing(db.connect(1971, tmp_path)) as conn:
+        before = list(conn.iterdump())
+        insights = gate.call("get_spending_insights", {"month_a": "2019-09", "month_b": "2019-10"})
+        assert insights["largest_increase"] == {"categories": ["dining"], "difference": 40}
+
+        forecast = gate.call("forecast_spending", {"history_months": 2, "months_ahead": 3})
+        assert (forecast["monthly_forecast"], forecast["total_forecast"]) == (70, 210)
+
+        simulation = gate.call("simulate_spending", {
+            "month": "2019-09", "category": "dining", "reduction_pct": 20, "months": 6,
+        })
+        assert (simulation["monthly_savings"], simulation["total_savings"]) == (10, 60)
+        assert list(conn.iterdump()) == before
+
+
+@pytest.mark.parametrize("name", [
+    "ingest_file", "add_transaction", "set_budget", "set_strategy_budget",
+    "create_savings_goal", "add_savings_contribution",
+])
+def test_dashboard_hides_and_blocks_write_tools(name):
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.tools_for_chat_template.return_value = [{"function": {"name": name}}]
+    gate = ReadOnlyMCP(client)
+    assert gate.tools_for_chat_template() == []
+    assert "error" in gate.call(name, {})
+    client.call.assert_not_called()
+
+
+@pytest.mark.parametrize("question", [
+    "How much would I save in my budget over six months if I cut monthly dining spending by 20%?",
+    "What if I change my monthly budget by cutting grocery spending by 10%?",
+    "Simulate a change in my dining budget for October 2019.",
+    "Run a simulation of a new grocery budget with a 10% cut.",
+    "How would my budget change if I spent less on dining?",
+    "WHAT-IF: how much could we save in our budget?",
+])
+def test_dashboard_keeps_simulations_in_chat(question):
+    from src.demo_access import budget_request
+
+    assert not budget_request(question)
+
+
+@pytest.mark.parametrize("request_text", [
+    "Prepare a monthly budget for November 2019.",
+    "Update my October 2019 budget to $900.",
+    "Save my new dining budget.",
+])
+def test_dashboard_still_routes_budget_edits_to_review(request_text):
+    from src.demo_access import budget_request
+
+    assert budget_request(request_text)
+
+
+def test_dashboard_simulation_then_budget_review(tmp_path, monkeypatch, spending_client):
+    pytest.importorskip("streamlit")
+    from contextlib import closing
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    from src import agent, config, demo_model, memory
+    from src.finance.budget import get_budget
+    from src.store import db
+    from tests.test_agent import ScriptedLLM, call
+
+    monkeypatch.setattr(config, "DB_DIR", tmp_path)
+    monkeypatch.setattr(memory, "MEMORY_DIR", tmp_path / "memory")
+    answer = "You would save 60 USD over six months."
+    model = ScriptedLLM([
+        call("simulate_spending", month="2019-09", category="dining", reduction_pct=20, months=6),
+        answer,
+    ])
+    monkeypatch.setattr(demo_model, "get_model", lambda model_id: model)
+
+    def open_test_user(user, ingest=True):
+        assert user == 1971 and not ingest
+        return spending_client
+
+    monkeypatch.setattr(agent, "open_user", open_test_user)
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=45).run()
+    assert not app.exception
+    next(w for w in app.selectbox if w.label == "Sample account").select(1971).run()
+    assert not app.exception
+
+    question = ("How much would I save in my budget over six months if I cut monthly dining "
+                "spending by 20% compared with September 2019?")
+    app.chat_input[0].set_value(question).run()
+    assert not app.exception and not app.error
+    assert "budget_review" not in app.session_state
+    assert app.session_state["history"][-1] == ("assistant", answer)
+    assert model.seen[-1][-1]["name"] == "simulate_spending"
+
+    app.chat_input[0].set_value("Set my October 2019 budget to $900.").run()
+    assert not app.exception and not app.error
+    assert app.session_state["budget_review"]["amount"] == 900
+    assert len(model.seen) == 2
+    with closing(db.connect(1971, tmp_path)) as conn:
         assert not get_budget(conn, "2019-10")["limits"]
