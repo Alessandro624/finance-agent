@@ -15,18 +15,21 @@ import functools
 import os
 import sqlite3
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import Field
 
 from src import config
-from src.finance import alerts, budget, peers, reports, savings
+from src.finance import alerts, budget, forecast, insights, peers, reports, savings, simulation
 from src.finance.periods import PeriodError
 from src.ingestion import pipeline
 from src.ingestion.loaders import IngestionError
 from src.store import db
 
 Category = Literal[tuple(config.CATEGORIES)]          # constrains the model to valid categories
+MonthCount = Annotated[int, Field(strict=True, ge=1)]
+ReductionPercent = Annotated[float, Field(strict=True, ge=0, le=100)]
 GroupBy = Literal["category", "month", "week", "day", "weekday"]
 Strategy = Literal["50/30/20", "historical", "peers"]
 
@@ -117,6 +120,48 @@ def compare_months(month_a: str, month_b: str) -> dict:
         month_b: second calendar month, YYYY-MM
     """
     return reports.compare_months(conn(), month_a, month_b)
+
+
+@tool
+def get_spending_insights(month_a: str, month_b: str) -> dict:
+    """Compare net spending by category between two months. Returns signed changes
+    (B minus A) and the largest increases and decreases in USD, including ties.
+    Use compare_months for a simple comparison of monthly totals.
+
+    Args:
+        month_a: baseline month, YYYY-MM
+        month_b: month to compare against the baseline, YYYY-MM, different from month_a
+    """
+    return insights.get_spending_insights(conn(), month_a, month_b)
+
+
+@tool
+def forecast_spending(history_months: MonthCount = 3, months_ahead: MonthCount = 1,
+                      category: Category | None = None) -> dict:
+    """Estimate future net spending from the average of recent complete months.
+    Returns a constant monthly estimate and the total for the period starting next month.
+
+    Args:
+        history_months: number of complete months to average (default 3)
+        months_ahead: number of future months to forecast (default 1)
+        category: spending category, omit for all categories combined
+    """
+    return forecast.forecast_spending(conn(), history_months, months_ahead, category)
+
+
+@tool
+def simulate_spending(month: str, category: Category, reduction_pct: ReductionPercent,
+                      months: MonthCount = 1) -> dict:
+    """Simulate a percentage cut in one category's net spending after refunds.
+    Returns simulated spending, monthly savings and total savings. No budget or records change.
+
+    Args:
+        month: reference month for the original spending, YYYY-MM
+        category: spending category to reduce
+        reduction_pct: percentage to cut from 0 to 100, e.g. 20 for 20%
+        months: number of months to repeat the same scenario (default 1)
+    """
+    return simulation.simulate_spending(conn(), month, category, reduction_pct, months)
 
 
 @tool
