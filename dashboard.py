@@ -294,21 +294,19 @@ def budget_editor():
         st.rerun()
 
 
+def clear_chat():
+    state.history = []
+    state.context = None
+
+
 @st.fragment
 def open_assistant():
     st.caption(f"Budget changes require confirmation. Reference date {config.TODAY}. Include the period in your question.")
-    if state.history and "budget_review" not in state and st.button("Clear chat", icon=":material/delete_sweep:"):
-        state.history = []
-        state.context = None
-        state.pop("budget_review", None)
-        st.rerun()
     if "budget_review" in state:
         budget_editor()
         return
+    clear_slot = st.empty()
     conversation = st.container(height=360 if state.history else "content", border=True)
-    if not state.history:
-        conversation.markdown("**What would you like to explore?**")
-        conversation.caption("Try asking about a recent purchase, your spending forecast or a savings plan.")
 
     for role, content in state.history:
         with conversation.chat_message(role):
@@ -352,6 +350,12 @@ def open_assistant():
                 st.write(answer)
         finally:
             status.empty()
+    elif not state.history:
+        conversation.markdown("**What would you like to explore?**")
+        conversation.caption("Try asking about a recent purchase, your spending forecast or a savings plan.")
+
+    if state.history:
+        clear_slot.button("Clear chat", icon=":material/delete_sweep:", on_click=clear_chat)
 
 
 @st.dialog("Record an expense")

@@ -211,6 +211,42 @@ def test_dashboard_simulation_then_budget_review(tmp_path, monkeypatch, spending
         assert not get_budget(conn, "2019-10")["limits"]
 
 
+def test_clear_chat_after_first_reply(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from pathlib import Path
+    from unittest.mock import Mock
+    from streamlit.testing.v1 import AppTest
+    from src import agent, config, demo_model
+    from tests.test_agent import ScriptedLLM
+
+    monkeypatch.setattr(config, "DB_DIR", tmp_path)
+    client = Mock()
+    client.tools_for_chat_template.return_value = []
+    client.call.return_value = {}
+    monkeypatch.setattr(agent, "open_user", lambda user, ingest: client)
+    model = ScriptedLLM(["I can help with your budget.", "I can help with your savings."])
+    monkeypatch.setattr(demo_model, "get_model", lambda model_id: model)
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=20).run()
+    assert not app.exception
+    assert not any(b.label == "Clear chat" for b in app.button)
+    assert any("What would you like to explore?" in m.value for m in app.markdown)
+    for count, question in enumerate(["What can you do?", "And savings?"], start=1):
+        app.chat_input[0].set_value(question).run()
+        assert not app.exception and not app.error
+        assert len(model.seen) == count
+        assert len(app.chat_message) == count * 2
+        assert not any("What would you like to explore?" in m.value for m in app.markdown)
+        assert sum(b.label == "Clear chat" for b in app.button) == 1
+
+    next(b for b in app.button if b.label == "Clear chat").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["history"] == [] and app.session_state["context"] is None
+    assert not app.chat_message and not any(b.label == "Clear chat" for b in app.button)
+    assert any("What would you like to explore?" in m.value for m in app.markdown)
+    assert len(model.seen) == 2
+
+
 @pytest.mark.parametrize("strategy", ["50/30/20", "historical", "peers"])
 def test_reviewed_strategy_matches_preview(tmp_path, strategy):
     from contextlib import closing
