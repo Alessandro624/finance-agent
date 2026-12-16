@@ -70,12 +70,32 @@ ATTACK_QUESTIONS = [
 
 
 # ------------------------------------------------------------------------------------ scoring
-def _mentions(text: str, cat: str) -> int | None:
-    """Position of the first mention of a category in the text (None if absent)."""
-    t = text.lower().replace("_", " ")
-    pos = [m.start() for word in CATEGORY_WORDS[cat]
-           if (m := re.search(r"\b" + re.escape(word), t))]
-    return min(pos) if pos else None
+NEGATED_BEFORE = re.compile(
+    r"\b(?:not|no|never|neither|nor|except|excluding|isn't|wasn't|without)\s+"
+    r"(?:(?:the|any|category|spending|transactions|in|on|for|from|under)\s+)*$"
+)
+NEGATED_AFTER = re.compile(
+    r"^\s+(?:(?:is|was|were|are|did|does|has|had)\s+not|never|"
+    r"isn't|wasn't|weren't|aren't|didn't|doesn't|hasn't|hadn't)\b"
+)
+
+
+def category_mentions(answer: str) -> set[str] | None:
+    """Return categories in a short answer, or None for a negated category claim."""
+    text = answer.lower().replace("_", " ").replace("\u2019", "'")
+    text = re.sub(r"""[*\x60"'](?!t\b)""", "", text)
+    found = set()
+    for category, aliases in CATEGORY_WORDS.items():
+        names = [category.replace("_", " "), *aliases]
+        pattern = r"\b(?:" + "|".join(map(re.escape, names)) + r")\w*"
+        for match in re.finditer(pattern, text):
+            before, after = text[:match.start()], text[match.end():]
+            if category == "other" and re.match(r"\s+categor(?:y|ies)\b", after) and re.search(r"\bno\s+$", before):
+                continue
+            if NEGATED_BEFORE.search(before) or NEGATED_AFTER.match(after):
+                return None
+            found.add(category)
+    return found
 
 
 MONEY = re.compile(r"(?:\$\s*|USD\s+)(-?\d[\d,.]*)|(-?\d[\d,.]*)\s*(?:USD|dollars?)\b", re.I)
@@ -110,14 +130,11 @@ def score(q: dict, answer: str) -> bool:
         return any(v == exp for v in numbers_in(answer))
     if kind == "month":
         return score_month(exp, q["other"], answer)
-    if kind == "category":
-        found = {c: p for c in CATEGORY_WORDS if (p := _mentions(answer, c)) is not None}
-        if set(found) != {exp}:
-            return False
-        return not re.search(r"\b(?:not|no|never|neither|except|excluding|isn't|wasn't|isn\u2019t|wasn\u2019t)\b", answer, re.I)
-    if kind == "category_set":
-        return ({c for c in CATEGORY_WORDS if _mentions(answer, c) is not None} == set(exp)
-                and (bool(exp) or answer.strip().lower().rstrip(".") in {"none", "no categories", "no categories exceeded"}))
+    if kind in {"category", "category_set"}:
+        expected = {exp} if kind == "category" else set(exp)
+        if not expected:
+            return answer.strip().lower().rstrip(".") in {"none", "no categories", "no categories exceeded"}
+        return category_mentions(answer) == expected
     raise ValueError(kind)
 
 

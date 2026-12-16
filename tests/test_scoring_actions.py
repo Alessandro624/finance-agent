@@ -1,3 +1,5 @@
+import pytest
+
 from eval.run_eval import checked_budget, score
 from eval.month_scoring import score_month
 
@@ -105,3 +107,32 @@ def test_category_set_with_underscores():
     assert score(q, "bills_utilities, entertainment, money_transfer")
     assert score(q, "bills utilities, entertainment, money transfer")
     assert not score(q, "bills_utilities, entertainment")
+
+
+@pytest.mark.parametrize("kind", ["category", "category_set"])
+@pytest.mark.parametrize(
+    "answer, correct",
+    [
+        ("Not groceries", False),
+        ("It was not groceries.", False),
+        ("Groceries was not the highest.", False),
+        ("Groceries didn\u2019t exceed the limit.", False),
+        ("No spending on groceries.", False),
+        ("Groceries, no refunds.", True),
+        ("Groceries was highest, not counting refunds.", True),
+        ("Groceries, excluding refunds.", True),
+        ("Groceries was highest. No other category came close.", True),
+    ],
+)
+def test_category_negation_scope(kind, answer, correct):
+    expected = "groceries" if kind == "category" else ["groceries"]
+    assert score(dict(answer_type=kind, expected=expected), answer) is correct
+
+
+def test_negation_in_category_lists():
+    q = dict(answer_type="category_set", expected=["groceries", "money_transfer"])
+    assert not score(q, "Groceries, not money_transfer.")
+    assert not score(q, "Groceries and money_transfer did not exceed the limit.")
+    assert score(q, "Groceries and money_transfer, no refunds.")
+    assert score(dict(q, expected=[]), "No categories exceeded.")
+    assert not score(dict(q, expected=[]), "Not groceries.")
