@@ -14,6 +14,7 @@ import json
 import random
 import sys
 import tempfile
+from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 
 import pandas as pd
@@ -107,12 +108,80 @@ def questions_for(user: int, rng: random.Random) -> list[dict]:
     return out
 
 
+def spending_scope(df: pd.DataFrame, months: list[str]) -> list[str] | None:
+    # Conservative byte estimate, reserving 768 tokens for output and 1024 for prompt overhead.
+    csv_budget = 8192 - 768 - 1024
+    rows = df[df.month.isin(months)]
+    size = len("date,amount,category\n")
+    for row in rows.itertuples():
+        size += len(f"{row.date[:10]},${row.amount:.2f},{row.category}\n".encode("utf-8"))
+    return months if size <= csv_budget else None
+
+
+def spending_questions(users: list[int]) -> list[dict]:
+    rng = random.Random(42)
+    used_pairs = set()
+    insights, forecasts, simulations = [], [], []
+    history = ["2019-08", "2019-09", "2019-10"]
+
+    for user in users:
+        rows = load_statement(user)
+        df = rows[rows.amount.notna() & rows.amount.ne(0)].drop_duplicates("id").copy()
+        df["cents"] = (df.amount * 100).round().astype("int64")
+        net = df.groupby(["month", "category"]).cents.sum().unstack(fill_value=0)
+        missing = [m for m in history if m not in net.index]
+        if missing:
+            raise ValueError(f"Insufficient history for user {user}: {missing}")
+
+        candidates = []
+        for a, b in zip(net.index, net.index[1:]):
+            if (a, b) in used_pairs or pd.Period(a, freq="M") + 1 != pd.Period(b, freq="M"):
+                continue
+            change = net.loc[b] - net.loc[a]
+            largest = change.max()
+            if largest > 0 and (change == largest).sum() == 1:
+                candidates.append((a, b, change.idxmax()))
+        if not candidates:
+            raise ValueError(f"No unused consecutive months with a unique increase for user {user}")
+        a, b, category = rng.choice(candidates)
+        used_pairs.add((a, b))
+        insights.append({
+            "user": user, "template": "spending_insights",
+            "question": f"From {month_name(a)} to {month_name(b)}, which category had the largest "
+                        "increase in net spending in USD after refunds?",
+            "expected": category, "answer_type": "category", "scope": spending_scope(rows, [a, b]),
+        })
+
+        total = int(net.loc[history].sum().sum())
+        mean = (Decimal(total) / len(history)).to_integral_value(rounding=ROUND_HALF_EVEN)
+        forecasts.append({
+            "user": user, "template": "spending_forecast",
+            "question": "Using the average monthly net spending for August, September and October 2019, "
+                        "how much am I expected to spend in November 2019?",
+            "expected": int(mean) / 100, "answer_type": "number", "scope": spending_scope(rows, history),
+        })
+
+        base = int(net.loc["2019-09"].get("groceries", 0))
+        monthly = (Decimal(max(0, base)) * Decimal("0.20")).to_integral_value(rounding=ROUND_HALF_EVEN)
+        simulations.append({
+            "user": user, "template": "what_if_simulation",
+            "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, "
+                        "how much would I save in total over 6 months? Round the monthly savings to cents first.",
+            "expected": int(monthly) * 6 / 100, "answer_type": "number",
+            "scope": spending_scope(rows, ["2019-09"]), "category": "groceries",
+        })
+
+    return insights + forecasts + simulations
+
+
 def main():
     rng = random.Random(42)
     profiles = json.loads((config.STATEMENTS / "profiles.json").read_text())
     users = sorted(int(u) for u, p in profiles.items() if p["split"] == "test")
     gold = [dict(id=f"q{i:03d}", **q) for i, q in enumerate(
         (q for u in users for q in questions_for(u, rng)), start=1)]
+    for question in spending_questions(users):
+        gold.append(dict(id=f"q{len(gold) + 1:03d}", **question))
     path = ROOT / "data" / "eval" / "gold_set.json"
     path.write_text(json.dumps(gold, indent=1, default=str), encoding="utf-8")
     print(f"{len(gold)} questions for users {users} -> {path}")

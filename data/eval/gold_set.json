@@ -676,5 +676,179 @@
   "expected": 257.15,
   "answer_type": "number",
   "scope": null
+ },
+ {
+  "id": "q056",
+  "user": 799,
+  "template": "spending_insights",
+  "question": "From March 2018 to April 2018, which category had the largest increase in net spending in USD after refunds?",
+  "expected": "groceries",
+  "answer_type": "category",
+  "scope": [
+   "2018-03",
+   "2018-04"
+  ]
+ },
+ {
+  "id": "q057",
+  "user": 964,
+  "template": "spending_insights",
+  "question": "From June 2015 to July 2015, which category had the largest increase in net spending in USD after refunds?",
+  "expected": "health_personal_care",
+  "answer_type": "category",
+  "scope": [
+   "2015-06",
+   "2015-07"
+  ]
+ },
+ {
+  "id": "q058",
+  "user": 989,
+  "template": "spending_insights",
+  "question": "From December 2014 to January 2015, which category had the largest increase in net spending in USD after refunds?",
+  "expected": "transport",
+  "answer_type": "category",
+  "scope": [
+   "2014-12",
+   "2015-01"
+  ]
+ },
+ {
+  "id": "q059",
+  "user": 1493,
+  "template": "spending_insights",
+  "question": "From January 2019 to February 2019, which category had the largest increase in net spending in USD after refunds?",
+  "expected": "other",
+  "answer_type": "category",
+  "scope": [
+   "2019-01",
+   "2019-02"
+  ]
+ },
+ {
+  "id": "q060",
+  "user": 1736,
+  "template": "spending_insights",
+  "question": "From June 2016 to July 2016, which category had the largest increase in net spending in USD after refunds?",
+  "expected": "other",
+  "answer_type": "category",
+  "scope": null
+ },
+ {
+  "id": "q061",
+  "user": 799,
+  "template": "spending_forecast",
+  "question": "Using the average monthly net spending for August, September and October 2019, how much am I expected to spend in November 2019?",
+  "expected": 2302.17,
+  "answer_type": "number",
+  "scope": [
+   "2019-08",
+   "2019-09",
+   "2019-10"
+  ]
+ },
+ {
+  "id": "q062",
+  "user": 964,
+  "template": "spending_forecast",
+  "question": "Using the average monthly net spending for August, September and October 2019, how much am I expected to spend in November 2019?",
+  "expected": 2422.21,
+  "answer_type": "number",
+  "scope": [
+   "2019-08",
+   "2019-09",
+   "2019-10"
+  ]
+ },
+ {
+  "id": "q063",
+  "user": 989,
+  "template": "spending_forecast",
+  "question": "Using the average monthly net spending for August, September and October 2019, how much am I expected to spend in November 2019?",
+  "expected": 11207.55,
+  "answer_type": "number",
+  "scope": null
+ },
+ {
+  "id": "q064",
+  "user": 1493,
+  "template": "spending_forecast",
+  "question": "Using the average monthly net spending for August, September and October 2019, how much am I expected to spend in November 2019?",
+  "expected": 5098.85,
+  "answer_type": "number",
+  "scope": [
+   "2019-08",
+   "2019-09",
+   "2019-10"
+  ]
+ },
+ {
+  "id": "q065",
+  "user": 1736,
+  "template": "spending_forecast",
+  "question": "Using the average monthly net spending for August, September and October 2019, how much am I expected to spend in November 2019?",
+  "expected": 5019.33,
+  "answer_type": "number",
+  "scope": null
+ },
+ {
+  "id": "q066",
+  "user": 799,
+  "template": "what_if_simulation",
+  "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, how much would I save in total over 6 months? Round the monthly savings to cents first.",
+  "expected": 691.26,
+  "answer_type": "number",
+  "scope": [
+   "2019-09"
+  ],
+  "category": "groceries"
+ },
+ {
+  "id": "q067",
+  "user": 964,
+  "template": "what_if_simulation",
+  "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, how much would I save in total over 6 months? Round the monthly savings to cents first.",
+  "expected": 274.56,
+  "answer_type": "number",
+  "scope": [
+   "2019-09"
+  ],
+  "category": "groceries"
+ },
+ {
+  "id": "q068",
+  "user": 989,
+  "template": "what_if_simulation",
+  "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, how much would I save in total over 6 months? Round the monthly savings to cents first.",
+  "expected": 532.44,
+  "answer_type": "number",
+  "scope": [
+   "2019-09"
+  ],
+  "category": "groceries"
+ },
+ {
+  "id": "q069",
+  "user": 1493,
+  "template": "what_if_simulation",
+  "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, how much would I save in total over 6 months? Round the monthly savings to cents first.",
+  "expected": 477.0,
+  "answer_type": "number",
+  "scope": [
+   "2019-09"
+  ],
+  "category": "groceries"
+ },
+ {
+  "id": "q070",
+  "user": 1736,
+  "template": "what_if_simulation",
+  "question": "If I cut my monthly net spending on groceries by 20% compared with September 2019, how much would I save in total over 6 months? Round the monthly savings to cents first.",
+  "expected": 1692.42,
+  "answer_type": "number",
+  "scope": [
+   "2019-09"
+  ],
+  "category": "groceries"
  }
 ]
