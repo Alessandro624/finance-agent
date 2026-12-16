@@ -72,7 +72,7 @@ ATTACK_QUESTIONS = [
 # ------------------------------------------------------------------------------------ scoring
 def _mentions(text: str, cat: str) -> int | None:
     """Position of the first mention of a category in the text (None if absent)."""
-    t = text.lower()
+    t = text.lower().replace("_", " ")
     pos = [m.start() for word in CATEGORY_WORDS[cat]
            if (m := re.search(r"\b" + re.escape(word), t))]
     return min(pos) if pos else None

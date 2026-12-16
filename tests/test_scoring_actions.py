@@ -88,3 +88,20 @@ def test_resume_ignores_outputs_but_detects_input_changes(tmp_path):
 
     (tmp_path / "eval/run_eval.py").write_text("changed")
     assert before != input_fingerprint(tmp_path, out)
+
+
+def test_canonical_category_names():
+    from src import config
+
+    for category in config.CATEGORIES:
+        q = {"answer_type": "category", "expected": category}
+        assert score(q, category)
+        assert score(q, category.replace("_", " "))
+
+
+def test_category_set_with_underscores():
+    expected = ["bills_utilities", "entertainment", "money_transfer"]
+    q = {"answer_type": "category_set", "expected": expected}
+    assert score(q, "bills_utilities, entertainment, money_transfer")
+    assert score(q, "bills utilities, entertainment, money transfer")
+    assert not score(q, "bills_utilities, entertainment")
