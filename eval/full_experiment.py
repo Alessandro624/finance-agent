@@ -40,6 +40,8 @@ def main():
             "kb_classic",
             "kb_agentic",
             "attack",
+            "attack_ingest",
+            "scope",
             "--seeds",
             *map(str, a.seeds),
             *(["--limit", str(a.limit)] if a.limit else [])

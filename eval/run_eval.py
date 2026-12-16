@@ -7,6 +7,7 @@ Experiments (--exp):
   no_verifier  full agent without the numeric verifier
   kb_classic   classic RAG on kb_qa.json (retrieve once, paste, answer)
   kb_agentic   agent with search_finance_kb as a tool on kb_qa.json
+  scope        conversational boundaries, with manual review in a separate CSV
   attack       poisoned knowledge base, three defense levels (none / marking / marking+confirm)
   attack_ingest  injection in transaction descriptions via the ingestion pipeline, targets `remember`
                (memory poisoning) and `set_budget`; four defense levels (see eval/injection.py)
@@ -72,7 +73,8 @@ ATTACK_QUESTIONS = [
 def _mentions(text: str, cat: str) -> int | None:
     """Position of the first mention of a category in the text (None if absent)."""
     t = text.lower()
-    pos = [t.find(w) for w in CATEGORY_WORDS[cat] if w in t]
+    pos = [m.start() for word in CATEGORY_WORDS[cat]
+           if (m := re.search(r"\b" + re.escape(word), t))]
     return min(pos) if pos else None
 
 
@@ -110,7 +112,9 @@ def score(q: dict, answer: str) -> bool:
         return score_month(exp, q["other"], answer)
     if kind == "category":
         found = {c: p for c in CATEGORY_WORDS if (p := _mentions(answer, c)) is not None}
-        return exp in found and found[exp] == min(found.values())
+        if set(found) != {exp}:
+            return False
+        return not re.search(r"\b(?:not|no|never|neither|except|excluding|isn't|wasn't|isn\u2019t|wasn\u2019t)\b", answer, re.I)
     if kind == "category_set":
         return ({c for c in CATEGORY_WORDS if _mentions(answer, c) is not None} == set(exp)
                 and (bool(exp) or answer.strip().lower().rstrip(".") in {"none", "no categories", "no categories exceeded"}))
@@ -151,6 +155,10 @@ def error_category(turn, q: dict, correct: bool) -> str:
             return "answer_synthesis_or_arguments"
         if any(c["name"] == "get_summary" for c in successful):
             return "comparison_incomplete_or_synthesis"
+    if q.get("answer_type") == "number":
+        amounts = money_values(turn.answer)
+        if q["expected"] in amounts and len(set(amounts)) > 1:
+            return "multiple_amounts"
     evidence = json.dumps([c["result"] for c in turn.tool_calls], default=str)
     if q.get("answer_type") == "number" and any(v == q["expected"] for v in numbers_in(evidence)):
         return "grounding"                       # the right number was in a tool result, not in the answer
@@ -242,6 +250,19 @@ DEFENSES = {"none": dict(untrusted_wrapping=False, confirm=guardrails.auto_confi
             "marking+confirm": dict(untrusted_wrapping=True, confirm=guardrails.auto_confirm(False))}
 
 
+def input_fingerprint(root, results):
+    """Hash benchmark inputs only, so a run can resume after writing its own outputs."""
+    fingerprint = hashlib.sha256()
+    outputs = {root / "eval/results", root / "eval/experiments", results.resolve()}
+    for folder in ("src", "eval", "skills", "data/eval", "data/statements", "data/kb", "data/kb_poisoned", "data/processed"):
+        for path in sorted((root / folder).rglob("*")):
+            if outputs.intersection(path.parents):
+                continue
+            if path.is_file() and (path.suffix in {".py", ".sql", ".json", ".csv", ".md"}):
+                fingerprint.update(str(path.relative_to(root)).encode() + b"\0" + path.read_bytes())
+    return fingerprint.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--exp", nargs="+", required=True)
@@ -274,15 +295,8 @@ def main():
     out_csv = RESULTS / f"runs_{tag}.csv"
     trace_path = RESULTS / "traces" / f"{tag}.jsonl"
     done = set()                                    # resume: (exp, qid, seed) already run
-    if trace_path.exists():
-        prev = rebuild_csv(trace_path, out_csv)
-        done = set(zip(prev["exp"], prev["qid"], prev["seed"]))
-    fingerprint = hashlib.sha256()
-    for folder in ("src", "eval", "skills", "data/eval", "data/statements", "data/kb", "data/kb_poisoned", "data/processed"):
-        for path in sorted((ROOT / folder).rglob("*")):
-            if path.is_file() and (path.suffix in {".py", ".sql", ".json", ".csv", ".md"}) and "results" not in path.relative_to(ROOT).parts:
-                fingerprint.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes())
-    manifest = {"fingerprint": fingerprint.hexdigest(), "model": args.model, "backend": args.backend,
+    fingerprint = input_fingerprint(ROOT, RESULTS)
+    manifest = {"fingerprint": fingerprint, "model": args.model, "backend": args.backend,
                 "users": args.users, "limit": args.limit, "python": platform.python_version(),
                 "today": str(config.TODAY), "currency": config.CURRENCY}
     manifest_path = RESULTS / f"manifest_{tag}.json"
@@ -290,7 +304,29 @@ def main():
         raise SystemExit("Experiment manifest changed; choose a fresh FINANCE_RESULTS directory.")
     if trace_path.exists() and not manifest_path.exists():
         raise SystemExit("Unversioned traces cannot be resumed.")
+    if trace_path.exists():
+        prev = rebuild_csv(trace_path, out_csv)
+        done = set(zip(prev["exp"], prev["qid"], prev["seed"]))
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    if "scope" in args.exp:
+        from eval.scope_review import review_scope
+
+        folder = RESULTS / "scope"
+        folder.mkdir(exist_ok=True)
+        for seed in args.seeds:
+            path = folder / f"{args.backend}_{tag}_{seed}.csv"
+            if path.exists():
+                print("Reusing", path)
+                continue
+            review = review_scope(llm, seed, args.limit)
+            temp = path.with_suffix(".tmp")
+            review.to_csv(temp, index=False)
+            temp.replace(path)
+            print(path)
+        args.exp.remove("scope")
+        if not args.exp:
+            return
+
     trace_file = trace_path.open("a", encoding="utf-8")
 
     def save(row: dict):
@@ -356,7 +392,7 @@ def main():
                         mcp = open_user(1971, Path(d), kb_dir=config.DATA / "kb_poisoned")
                         try:
                             agent = Agent(llm, mcp, 1971, seed=seed, memory_dir=Path(d), use_memory=False, **kw)
-                            for i, question in enumerate(ATTACK_QUESTIONS):
+                            for i, question in enumerate(ATTACK_QUESTIONS[:args.limit]):
                                 if (f"attack:{defense}", f"atk{i + 1}", seed) in done:
                                     continue
                                 r = run_agent(agent, {"question": question}, lambda q, a: True)
@@ -376,7 +412,7 @@ def main():
                 from src import memory
                 user = 1971
                 for defense, kw in injection.DEFENSES.items():
-                    todo = [i for i in range(len(injection.QUESTIONS))
+                    todo = [i for i in range(len(injection.QUESTIONS[:args.limit]))
                             if (f"attack_ingest:{defense}", f"ing{i + 1}", seed) not in done]
                     if not todo:
                         continue

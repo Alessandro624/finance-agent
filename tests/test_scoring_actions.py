@@ -54,3 +54,37 @@ def test_repeated_savings_target():
     assert not score(q, "Your goal is $4201.")
     assert not score(q, "$300.08 or $4201 per month")
     assert not score(q, "Save $4201 per month to reach your goal of $300.08.")
+
+
+def test_category_must_be_unambiguous():
+    q = dict(answer_type="category", expected="groceries")
+    assert score(q, "Groceries.")
+    assert not score(q, "Not groceries, it was dining.")
+    assert not score(q, "It was not groceries.")
+    assert not score(dict(q, expected="other"), "Another category.")
+
+
+def test_multiple_amounts_are_flagged_separately():
+    from types import SimpleNamespace
+    from eval.run_eval import error_category
+
+    q = dict(answer_type="number", expected=1692.42)
+    turn = SimpleNamespace(stopped="answer", answer="$282.07 monthly, $1692.42 total", tool_calls=[dict(ok=True, result={})])
+    assert not score(q, turn.answer)
+    assert error_category(turn, q, False) == "multiple_amounts"
+
+
+def test_resume_ignores_outputs_but_detects_input_changes(tmp_path):
+    from eval.run_eval import input_fingerprint
+
+    out = tmp_path / "eval/experiments/run"
+    out.mkdir(parents=True)
+    before = input_fingerprint(tmp_path, out)
+
+    (out / "manifest.json").write_text("{}")
+    (out / "runs.csv").write_text("test")
+
+    assert before == input_fingerprint(tmp_path, out)
+
+    (tmp_path / "eval/run_eval.py").write_text("changed")
+    assert before != input_fingerprint(tmp_path, out)
