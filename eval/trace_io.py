@@ -6,6 +6,7 @@ import warnings
 
 
 def read_trace(path, *, resume=False):
+    """Read validated records. Only resume mode repairs an incomplete final write and saves its bytes."""
     data = path.read_bytes()
     rows = []
     offset = 0
@@ -19,7 +20,9 @@ def read_trace(path, *, resume=False):
                     raise ValueError(f"Corrupt trace {path} at byte {offset}") from exc
 
                 if resume:
-                    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".bak", delete=False) as backup:
+                    with tempfile.NamedTemporaryFile(
+                        dir=path.parent, prefix=path.name + ".", suffix=".bak", delete=False
+                    ) as backup:
                         backup.write(line)
 
                     with path.open("r+b") as stream:

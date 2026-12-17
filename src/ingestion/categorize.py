@@ -7,6 +7,7 @@ Symbolic first, neural last:
   4. only what is still unknown goes to an optional LLM fallback (constrained to the category list),
      otherwise it becomes 'other'.
 """
+
 import json
 from collections.abc import Callable
 
@@ -16,13 +17,27 @@ from src import config
 
 _spec = json.loads(config.MCC_CATEGORIES.read_text(encoding="utf-8"))
 MCC_TO_CATEGORY = {code: cat for cat, codes in _spec["categories"].items() for code in codes}
-MCC_LABELS = {int(k): v for k, v in json.loads((config.RAW / "mcc_codes.json").read_text(encoding="utf-8")).items()} \
-    if (config.RAW / "mcc_codes.json").exists() else {}
+MCC_LABELS = (
+    {int(k): v for k, v in json.loads((config.RAW / "mcc_codes.json").read_text(encoding="utf-8")).items()}
+    if (config.RAW / "mcc_codes.json").exists()
+    else {}
+)
 
-KEYWORDS = {   # lower-case substrings of the description -> category (English + Italian)
+KEYWORDS = {  # lower-case substrings of the description -> category (English + Italian)
     "groceries": ["grocery", "supermarket", "market", "spesa", "supermercato", "alimentari"],
     "dining": ["restaurant", "pizza", "bar", "cafe", "coffee", "ristorante", "pizzeria", "caffè"],
-    "transport": ["fuel", "gas station", "taxi", "uber", "train", "bus", "toll", "benzina", "treno", "autobus"],
+    "transport": [
+        "fuel",
+        "gas station",
+        "taxi",
+        "uber",
+        "train",
+        "bus",
+        "toll",
+        "benzina",
+        "treno",
+        "autobus",
+    ],
     "bills_utilities": ["electric", "water bill", "internet", "phone", "bolletta", "luce", "gas bill"],
     "health_personal_care": ["pharmacy", "doctor", "dentist", "farmacia", "medico", "barber", "parrucchiere"],
     "shopping": ["amazon", "clothes", "shoes", "electronics", "vestiti", "scarpe"],
@@ -41,14 +56,18 @@ def by_keywords(description: str | None) -> str | None:
 
 
 def categorize(df: pd.DataFrame, llm_fallback: Callable[[str], str] | None = None) -> pd.DataFrame:
+    """Prefer valid file labels, then MCC and keywords. Record the source of each decision."""
     out = df.copy()
     given = out["category"].where(out["category"].isin(config.CATEGORIES)).astype(object)
     from_mcc = out["mcc"].map(lambda m: MCC_TO_CATEGORY.get(int(m)) if pd.notna(m) else None).astype(object)
     from_kw = out["description"].map(by_keywords).astype(object)
     out["category"] = given.fillna(from_mcc).fillna(from_kw)
-    out["category_source"] = (given.notna().map({True: "file"})
-                              .fillna(from_mcc.notna().map({True: "mcc"}))
-                              .fillna(from_kw.notna().map({True: "keywords"})))
+    out["category_source"] = (
+        given.notna()
+        .map({True: "file"})
+        .fillna(from_mcc.notna().map({True: "mcc"}))
+        .fillna(from_kw.notna().map({True: "keywords"}))
+    )
 
     unknown = out["category"].isna()
     if llm_fallback is not None and unknown.any():

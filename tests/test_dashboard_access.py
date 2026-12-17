@@ -5,9 +5,10 @@ from src.demo_access import ReadOnlyMCP
 
 def test_empty_account(tmp_path):
     from contextlib import closing
+
     from src.demo_access import budget_rows
-    from src.store import db
     from src.finance import reports
+    from src.store import db
 
     with closing(db.connect(1971, tmp_path)) as conn:
         assert budget_rows(conn, "2019-10") == []
@@ -34,7 +35,9 @@ def test_allowlist():
 def test_budget_review(tmp_path):
     from contextlib import closing
     from datetime import date
+
     import pytest
+
     from src.demo_access import budget_defaults, budget_request, save_reviewed, split_limits
     from src.finance.budget import get_budget
     from src.store import db
@@ -66,6 +69,7 @@ def test_budget_review(tmp_path):
 @pytest.fixture
 def spending_client(tmp_path, monkeypatch):
     from contextlib import closing
+
     from src.ingestion.pipeline import add_transaction
     from src.mcp_client import FinanceMCP
     from src.store import db
@@ -81,6 +85,7 @@ def spending_client(tmp_path, monkeypatch):
 
 def test_dashboard_spending_tools_are_read_only(spending_client, tmp_path):
     from contextlib import closing
+
     from src.store import db
 
     gate = ReadOnlyMCP(spending_client)
@@ -168,7 +173,9 @@ def test_dashboard_simulation_then_budget_review(tmp_path, monkeypatch, spending
     pytest.importorskip("streamlit")
     from contextlib import closing
     from pathlib import Path
+
     from streamlit.testing.v1 import AppTest
+
     from src import agent, config, demo_model, memory
     from src.finance.budget import get_budget
     from src.store import db
@@ -191,12 +198,17 @@ def test_dashboard_simulation_then_budget_review(tmp_path, monkeypatch, spending
 
     monkeypatch.setattr(agent, "open_user", open_test_user)
 
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=45).run()
+    app = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=45
+    ).run()
     assert not app.exception
     next(w for w in app.selectbox if w.label == "Sample account").select(1971).run()
     assert not app.exception
 
-    question = "How much would I save in my budget over six months if I cut monthly dining " "spending by 20% compared with September 2019?"
+    question = (
+        "How much would I save in my budget over six months if I cut monthly dining "
+        "spending by 20% compared with September 2019?"
+    )
     app.chat_input[0].set_value(question).run()
     assert not app.exception and not app.error
     assert "budget_review" not in app.session_state
@@ -219,7 +231,9 @@ def test_clear_chat_after_first_reply(tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     from pathlib import Path
     from unittest.mock import Mock
+
     from streamlit.testing.v1 import AppTest
+
     from src import agent, config, demo_model
     from tests.test_agent import ScriptedLLM
 
@@ -231,7 +245,9 @@ def test_clear_chat_after_first_reply(tmp_path, monkeypatch):
     model = ScriptedLLM(["I can help with your budget.", "I can help with your savings."])
     monkeypatch.setattr(demo_model, "get_model", lambda model_id: model)
 
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=20).run()
+    app = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=20
+    ).run()
     assert not app.exception
     assert not any(b.label == "Clear chat" for b in app.button)
     assert any("What would you like to explore?" in m.value for m in app.markdown)
@@ -254,6 +270,7 @@ def test_clear_chat_after_first_reply(tmp_path, monkeypatch):
 @pytest.mark.parametrize("strategy", ["50/30/20", "historical", "peers"])
 def test_reviewed_strategy_matches_preview(tmp_path, strategy):
     from contextlib import closing
+
     from src.demo_access import save_reviewed
     from src.finance import budget
     from src.ingestion.pipeline import add_transaction
@@ -272,6 +289,7 @@ def test_reviewed_strategy_matches_preview(tmp_path, strategy):
 
 def test_stale_historical_preview_is_rejected(tmp_path):
     from contextlib import closing
+
     from src.demo_access import save_reviewed
     from src.finance import budget
     from src.ingestion.pipeline import add_transaction
@@ -294,7 +312,9 @@ def test_dashboard_memory_is_read_only(tmp_path, spending_client):
     from src.demo_workspace import DashboardAgent
     from tests.test_agent import ScriptedLLM
 
-    agent = DashboardAgent(ScriptedLLM([]), ReadOnlyMCP(spending_client), 1971, use_memory=True, memory_dir=tmp_path)
+    agent = DashboardAgent(
+        ScriptedLLM([]), ReadOnlyMCP(spending_client), 1971, use_memory=True, memory_dir=tmp_path
+    )
     assert "remember" not in {tool["function"]["name"] for tool in agent.tools}
     assert not agent._execute("remember", {"note": "new"})[1]
     assert "Dashboard chat is read-only" in agent.messages[0]["content"]
@@ -304,7 +324,9 @@ def test_insights_and_strategy_preview(tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     from contextlib import closing
     from pathlib import Path
+
     from streamlit.testing.v1 import AppTest
+
     from src import config
     from src.finance import budget
     from src.ingestion.pipeline import add_transaction
@@ -346,7 +368,9 @@ def test_top_purchases_ranked_before_refunds(tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     from contextlib import closing
     from pathlib import Path
+
     from streamlit.testing.v1 import AppTest
+
     from src import config
     from src.ingestion.pipeline import add_transaction
     from src.store import db
@@ -371,9 +395,14 @@ def test_top_purchases_ranked_before_refunds(tmp_path, monkeypatch):
 
 def test_budget_negation_and_invalid_month():
     from datetime import date
-    from src.demo_access import budget_request, budget_defaults
 
-    for text in ["Do not change my budget.", "Don't set my budget", "How much did I spend in the new budget?"]:
+    from src.demo_access import budget_defaults, budget_request
+
+    for text in [
+        "Do not change my budget.",
+        "Don't set my budget",
+        "How much did I spend in the new budget?",
+    ]:
         assert not budget_request(text)
 
     for month in ["2019-00", "2019-13"]:

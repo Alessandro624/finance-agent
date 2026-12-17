@@ -1,5 +1,5 @@
-from src.store import db
 from src.finance import savings
+from src.store import db
 
 
 def test_shared_surplus(tmp_path):

@@ -23,12 +23,23 @@ def test_local_tools_disabled_or_malformed(tmp_path):
     for options in (dict(use_tools=False), dict(use_memory=False, use_skills=False)):
         agent = Agent(None, MCP(), 4, memory_dir=tmp_path, **options)
 
-        for name, args in [("remember", {"note": "sample"}), ("load_skill", {"name": "monthly-report"}), ("monthly-report", {})]:
+        for name, args in [
+            ("remember", {"note": "sample"}),
+            ("load_skill", {"name": "monthly-report"}),
+            ("monthly-report", {}),
+        ]:
             result, ok = agent._execute(name, args)
             assert not ok and "disabled" in result["error"]
 
     agent = Agent(None, MCP(), 4, memory_dir=tmp_path)
-    for name, args in [("remember", {}), ("remember", {"note": None}), ("remember", {"note": " "}), ("load_skill", {}), ("load_skill", {"name": []}), ("load_skill", {"name": "unknown"})]:
+    for name, args in [
+        ("remember", {}),
+        ("remember", {"note": None}),
+        ("remember", {"note": " "}),
+        ("load_skill", {}),
+        ("load_skill", {"name": []}),
+        ("load_skill", {"name": "unknown"}),
+    ]:
         result, ok = agent._execute(name, args)
         assert not ok and "error" in result
 

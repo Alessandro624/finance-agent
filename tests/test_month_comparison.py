@@ -1,12 +1,15 @@
 import pytest
+
 from eval.month_scoring import score_month
-from src.finance.periods import bounds, PeriodError
+from src.finance.periods import PeriodError, bounds
 from src.finance.reports import compare_months
-from src.store import db
 from src.ingestion.pipeline import add_transaction
+from src.store import db
 
 
-@pytest.mark.parametrize("month,last", [("2019-02", "2019-03-01"), ("2020-02", "2020-03-01"), ("2019-12", "2020-01-01")])
+@pytest.mark.parametrize(
+    "month,last", [("2019-02", "2019-03-01"), ("2020-02", "2020-03-01"), ("2019-12", "2020-01-01")]
+)
 def test_month_bounds(month, last):
     assert bounds(month, month) == (month + "-01 00:00:00", last + " 00:00:00")
 
@@ -35,7 +38,10 @@ def test_comparison(tmp_path):
     [
         ("December 2018", True),
         ("2018-12", True),
-        ("In December 2018, the net spending was 3092.78 USD, which is more than the 2503.14 USD net spending in January 2019.", True),
+        (
+            "In December 2018, the net spending was 3092.78 USD, which is more than the 2503.14 USD net spending in January 2019.",
+            True,
+        ),
         ("December 2018: 3092.78 USD; January 2019: 2503.14 USD", False),
         ("December 2018 was lower than January 2019", False),
         ("January 2019 was lower than December 2018", True),

@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import timedelta
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from src import config
 from src.finance.periods import month_bounds
@@ -38,6 +38,7 @@ def _extreme(changes: dict[str, int], *, increase: bool) -> dict | None:
 
 
 def get_spending_insights(conn: sqlite3.Connection, month_a: str, month_b: str) -> dict:
+    """Compare net spending in month B against A and keep every category tied for either extreme."""
     if month_a == month_b:
         raise ValueError("Choose two different months to compare spending.")
     require_month_data(conn, month_a)
@@ -53,13 +54,15 @@ def get_spending_insights(conn: sqlite3.Connection, month_a: str, month_b: str) 
         total_a += a
         total_b += b
         changes[category] = b - a
-        details.append({
-            "category": category,
-            "net_a": dollars(a),
-            "net_b": dollars(b),
-            "difference": dollars(b - a),
-            "change_pct": _change_pct(a, b - a),
-        })
+        details.append(
+            {
+                "category": category,
+                "net_a": dollars(a),
+                "net_b": dollars(b),
+                "difference": dollars(b - a),
+                "change_pct": _change_pct(a, b - a),
+            }
+        )
 
     return {
         "month_a": month_a,

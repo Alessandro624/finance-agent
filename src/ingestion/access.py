@@ -1,5 +1,5 @@
-from pathlib import Path
 import re
+from pathlib import Path
 
 
 def owned_statement(root: Path, user: str, filename: str) -> Path:

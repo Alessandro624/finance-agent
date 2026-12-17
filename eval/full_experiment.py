@@ -2,9 +2,9 @@
 
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +44,7 @@ def main():
             "scope",
             "--seeds",
             *map(str, a.seeds),
-            *(["--limit", str(a.limit)] if a.limit else [])
+            *(["--limit", str(a.limit)] if a.limit else []),
         )
 
     if not a.skip_retrieval:

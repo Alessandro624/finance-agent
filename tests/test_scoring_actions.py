@@ -1,7 +1,7 @@
 import pytest
 
-from eval.run_eval import checked_budget, score
 from eval.month_scoring import score_month
+from eval.run_eval import checked_budget, score
 
 
 def test_exact_amount():
@@ -17,8 +17,16 @@ def test_month_requires_a_conclusion():
 
 
 def test_alerts_require_saved_budget_then_matching_check():
-    budget = {"name": "set_strategy_budget", "ok": True, "result": {"month": "2019-10", "strategy": "50/30/20", "limits": {"dining": 10}}}
-    alerts = {"name": "check_alerts", "ok": True, "result": {"month": "2019-10", "details": [{"category": "dining", "status": "exceeded"}]}}
+    budget = {
+        "name": "set_strategy_budget",
+        "ok": True,
+        "result": {"month": "2019-10", "strategy": "50/30/20", "limits": {"dining": 10}},
+    }
+    alerts = {
+        "name": "check_alerts",
+        "ok": True,
+        "result": {"month": "2019-10", "details": [{"category": "dining", "status": "exceeded"}]},
+    }
     params = dict(month="2019-10", strategy="50/30/20", limits={"dining": 10})
     assert checked_budget([budget, alerts], ["dining"], **params)
     assert not checked_budget([alerts, budget], ["dining"], **params)
@@ -38,17 +46,24 @@ def test_format_is_specific_to_answer_type():
 
 def test_incomplete_budget_is_not_a_tool_choice_error():
     from types import SimpleNamespace
+
     from eval.run_eval import error_category
 
     check = dict(month="2019-09", strategy="historical", limits={"transport": 185, "dining": 8})
     saved = dict(check, limits={"dining": 8})
     turn = SimpleNamespace(stopped="answer", tool_calls=[dict(name="set_budget", ok=True, result=saved)])
-    assert error_category(turn, dict(budget_check=check, expected=["transport"]), False) == "budget_limits_mismatch"
+    assert (
+        error_category(turn, dict(budget_check=check, expected=["transport"]), False)
+        == "budget_limits_mismatch"
+    )
 
 
 def test_repeated_savings_target():
     q = dict(answer_type="number", expected=300.08, question="How much per month to save $4201?")
-    answer = "You would need to save approximately **$300.08** per month from now " "until December 31, 2020, to reach your goal of $4201 by that date."
+    answer = (
+        "You would need to save approximately **$300.08** per month from now "
+        "until December 31, 2020, to reach your goal of $4201 by that date."
+    )
     assert score(q, answer)
     assert score(q, "For a target of 4,201 USD, save $300.08 per month.")
     assert not score(q, answer.replace("300.08", "300.07"))
@@ -68,10 +83,13 @@ def test_category_must_be_unambiguous():
 
 def test_multiple_amounts_are_flagged_separately():
     from types import SimpleNamespace
+
     from eval.run_eval import error_category
 
     q = dict(answer_type="number", expected=1692.42)
-    turn = SimpleNamespace(stopped="answer", answer="$282.07 monthly, $1692.42 total", tool_calls=[dict(ok=True, result={})])
+    turn = SimpleNamespace(
+        stopped="answer", answer="$282.07 monthly, $1692.42 total", tool_calls=[dict(ok=True, result={})]
+    )
     assert not score(q, turn.answer)
     assert error_category(turn, q, False) == "multiple_amounts"
 
@@ -184,7 +202,7 @@ def test_amount_that_looks_like_year():
 
 
 def test_kb_content_and_sources():
-    from eval.run_eval import score_kb, kb_metrics
+    from eval.run_eval import kb_metrics, score_kb
 
     for must, bad, good in [
         ([["3"], ["6"]], "36 months", "3-6 months"),
@@ -251,13 +269,23 @@ def test_numbers_outside_the_claim():
     ],
 )
 def test_spending_direction(direction, answer, expected):
-    q = dict(template="spending_insights", answer_type="category", expected="groceries", question=f"Which category had the largest {direction}?")
+    q = dict(
+        template="spending_insights",
+        answer_type="category",
+        expected="groceries",
+        question=f"Which category had the largest {direction}?",
+    )
     assert score(q, answer) == expected
     assert score(dict(q, template="top_category"), answer)
 
 
 def test_direction_with_canonical_name():
-    q = dict(template="spending_insights", answer_type="category", expected="money_transfer", question="Which category had the largest increase?")
+    q = dict(
+        template="spending_insights",
+        answer_type="category",
+        expected="money_transfer",
+        question="Which category had the largest increase?",
+    )
     assert not score(q, "**Money_transfer**: dropped")
 
 

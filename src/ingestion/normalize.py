@@ -1,9 +1,10 @@
 """Step 2: normalize values (amounts, dates, channels) into a single representation."""
+
 import re
 
 import pandas as pd
 
-_CURRENCY = re.compile(r"[^\d,.\-+]")      # drop $, €, spaces, letters
+_CURRENCY = re.compile(r"[^\d,.\-+]")  # drop $, €, spaces, letters
 
 
 def parse_amount(raw) -> float | None:
@@ -13,9 +14,9 @@ def parse_amount(raw) -> float | None:
     s = _CURRENCY.sub("", str(raw))
     if not s or s in "+-":
         return None
-    if "," in s and "." in s:                 # the last separator is the decimal one
+    if "," in s and "." in s:  # the last separator is the decimal one
         s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
-    elif "," in s:                            # '12,50' decimal comma / '1,234' thousands
+    elif "," in s:  # '12,50' decimal comma / '1,234' thousands
         head, _, tail = s.rpartition(",")
         s = f"{head.replace(',', '')}.{tail}" if len(tail) != 3 else s.replace(",", "")
     try:

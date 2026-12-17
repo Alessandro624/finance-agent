@@ -2,11 +2,12 @@
 
 Status per category:
   ok         below WARNING_THRESHOLD (80%) of the limit
-  warning    between 80% and 100%
-  exceeded   above 100%
+  warning    at least 80% but below 100%
+  exceeded   at or above 100%
   at_risk    still below 80%, but the current pace (month in progress) projects it above the limit
   unbudgeted money spent in a category that has no limit
 """
+
 import sqlite3
 
 from src import config
@@ -19,11 +20,14 @@ SEVERITY = {"exceeded": 0, "warning": 1, "at_risk": 2, "unbudgeted": 3, "ok": 4}
 
 
 def check_alerts(conn: sqlite3.Connection, month: str | None = None) -> dict:
+    """Compare net spending to saved limits. Categories without a limit are reported separately."""
     month = month or config.TODAY.strftime("%Y-%m")
     first, last = month_bounds(month)
     budget = get_budget(conn, month)
     if not budget["limits"]:
-        raise ValueError(f"No budget set for {month}: use set_strategy_budget for a strategy or set_budget for custom limits if the user requested a new budget.")
+        raise ValueError(
+            f"No budget set for {month}: use set_strategy_budget for a strategy or set_budget for custom limits if the user requested a new budget."
+        )
 
     # fraction of the month already elapsed (1.0 for past months)
     if first <= config.TODAY < last:
@@ -50,14 +54,23 @@ def check_alerts(conn: sqlite3.Connection, month: str | None = None) -> dict:
                 status = "at_risk"
             else:
                 status = "ok"
-        rows.append({"category": cat, "spent": dollars(s), "limit": limit, "used_pct": pct,
-                     "projected_end_of_month": dollars(projected) if fraction < 1 else None,
-                     "status": status})
+        rows.append(
+            {
+                "category": cat,
+                "spent": dollars(s),
+                "limit": limit,
+                "used_pct": pct,
+                "projected_end_of_month": dollars(projected) if fraction < 1 else None,
+                "status": status,
+            }
+        )
     rows.sort(key=lambda r: (SEVERITY[r["status"]], -(r["used_pct"] or 0)))
     total_spent = sum(max(v, 0) for v in spent.values())
     return {
-        "month": month, "month_elapsed_pct": round(100 * fraction, 1),
-        "total_spent": dollars(total_spent), "total_budget": budget["total"],
+        "month": month,
+        "month_elapsed_pct": round(100 * fraction, 1),
+        "total_spent": dollars(total_spent),
+        "total_budget": budget["total"],
         "total_used_pct": round(100 * total_spent / (budget["total"] * 100), 1) if budget["total"] else None,
         "alerts": [r for r in rows if r["status"] != "ok"],
         "ok": [r["category"] for r in rows if r["status"] == "ok"],

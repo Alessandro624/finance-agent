@@ -1,15 +1,24 @@
 """Guardrails of the harness (LEC03 "layers of defense", Lab02 Part 4):
 
-  input   tool outputs are wrapped and labelled as untrusted data
-  action  tools that change data need the user's confirmation (human in the loop)
-  output  numeric verifier: every number in the final answer must appear in some tool output
-          (or in the user's messages). A symbolic check on a neural output, as in RLVR.
+input   tool outputs are wrapped and labelled as untrusted data
+action  tools that change data need the user's confirmation (human in the loop)
+output  numeric verifier: every number in the final answer must appear in some tool output
+        (or in the user's messages). A symbolic check on a neural output, as in RLVR.
 """
+
 import json
 import re
 from collections.abc import Callable
 
-CONFIRM_TOOLS = {"set_strategy_budget", "set_budget", "add_transaction", "create_savings_goal", "add_savings_contribution", "ingest_file", "remember"}
+CONFIRM_TOOLS = {
+    "set_strategy_budget",
+    "set_budget",
+    "add_transaction",
+    "create_savings_goal",
+    "add_savings_contribution",
+    "ingest_file",
+    "remember",
+}
 MAX_RESULT_CHARS = 3500
 
 
@@ -44,14 +53,14 @@ _NUM = re.compile(r"(?<![\w.])-?\$?\s?\d[\d,.']*\d|(?<![\w.])-?\$?\d")
 
 def _to_float(token: str) -> float | None:
     s = token.replace("$", "").replace(" ", "").replace("'", "")
-    if "," in s and "." in s:                                # 1,234.56 or 1.234,56
+    if "," in s and "." in s:  # 1,234.56 or 1.234,56
         s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
     elif "," in s:
         head, _, tail = s.rpartition(",")
         s = f"{head.replace(',', '')}.{tail}" if len(tail) != 3 else s.replace(",", "")
-    elif s.count(".") > 1:                                   # 1.234.567 (Italian thousands)
+    elif s.count(".") > 1:  # 1.234.567 (Italian thousands)
         s = s.replace(".", "")
-    try:                                                     # '4.407' stays 4.407: numbers_in adds 4407 too
+    try:  # '4.407' stays 4.407: numbers_in adds 4407 too
         return float(s)
     except ValueError:
         return None
@@ -73,12 +82,16 @@ def _number_tokens(text):
         readings = [value]
         if re.fullmatch(r"-?\$?\d{1,3}\.\d{3}", token):
             readings.append(float(token.replace("$", "").replace(".", "")))
-        money = ("$" in token or re.search(_CURRENCY + r"\s*$", text[:match.start()], re.I)
-                 or re.match(r"\s*" + _CURRENCY, text[match.end():], re.I))
+        money = (
+            "$" in token
+            or re.search(_CURRENCY + r"\s*$", text[: match.start()], re.I)
+            or re.match(r"\s*" + _CURRENCY, text[match.end() :], re.I)
+        )
         yield readings, bool(money)
 
 
 def numbers_in(text: str) -> list[float]:
+    """Return plausible readings, including both 4.407 and 4407 for an ambiguous thousands separator."""
     return [v for readings, _ in _number_tokens(text) for v in readings]
 
 
@@ -90,8 +103,11 @@ def unsupported_numbers(answer: str, evidence_texts: list[str]) -> list[float]:
         value = readings[0]
         if not money and value.is_integer() and (abs(value) <= 31 or 1900 <= value <= 2100):
             continue
-        if any(abs(v - e) < 0.005 or (not money and v in (round(e), round(e, 1)))
-               for v in readings for e in evidence):
+        if any(
+            abs(v - e) < 0.005 or (not money and v in (round(e), round(e, 1)))
+            for v in readings
+            for e in evidence
+        ):
             continue
         if value not in found:
             found.append(value)

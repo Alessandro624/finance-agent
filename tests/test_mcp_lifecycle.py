@@ -1,6 +1,6 @@
 import asyncio
-from contextlib import asynccontextmanager
 import threading
+from contextlib import asynccontextmanager
 
 import pytest
 

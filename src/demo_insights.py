@@ -57,7 +57,9 @@ def forecast(conn):
     horizon = right.selectbox("Months ahead", [1, 2, 3, 6], index=2)
     result = forecast_spending(conn, history, horizon)
     start = result["forecast_start"]
-    st.caption(f"Estimate for {start} through {result['forecast_end']}. Each month uses the historical average.")
+    st.caption(
+        f"Estimate for {start} through {result['forecast_end']}. Each month uses the historical average."
+    )
     st.subheader(f"${result['monthly_forecast']:,.2f} per month")
     st.caption(f"Estimated total: ${result['total_forecast']:,.2f}")
     rows = [(m, v, "Recorded") for m, v in result["history_net"].items()]
@@ -69,7 +71,12 @@ def forecast(conn):
         .encode(
             x=alt.X("Month:O", title=None, axis=alt.Axis(labelAngle=-45)),
             y=alt.Y("Net:Q", title="USD"),
-            color=alt.Color("Series:N", title=None, legend=alt.Legend(orient="top"), scale=alt.Scale(domain=["Recorded", "Estimate"], range=["#249885", "#879bcc"])),
+            color=alt.Color(
+                "Series:N",
+                title=None,
+                legend=alt.Legend(orient="top"),
+                scale=alt.Scale(domain=["Recorded", "Estimate"], range=["#249885", "#879bcc"]),
+            ),
             tooltip=["Month", "Series", alt.Tooltip("Net:Q", format="$,.2f")],
         )
     )
@@ -79,7 +86,9 @@ def forecast(conn):
 def simulation(conn, month):
     st.caption(f"Repeat {month} spending with a category cut. This preview leaves your budget unchanged.")
     left, right = st.columns(2)
-    category = left.selectbox("Category", config.CATEGORIES, index=config.CATEGORIES.index("groceries"), format_func=label)
+    category = left.selectbox(
+        "Category", config.CATEGORIES, index=config.CATEGORIES.index("groceries"), format_func=label
+    )
     duration = right.selectbox("Duration in months", [1, 3, 6, 12], index=2)
     reduction = st.slider("Reduction (%)", 0, 100, 20)
     result = simulate_spending(conn, month, category, reduction, duration)
@@ -88,7 +97,9 @@ def simulation(conn, month):
     elif result["base_net"] == 0:
         st.info("No net spending in this category. Try another category.")
     else:
-        st.subheader(f"${result['total_savings']:,.2f} saved over {duration} month{'s' if duration > 1 else ''}")
+        st.subheader(
+            f"${result['total_savings']:,.2f} saved over {duration} month{'s' if duration > 1 else ''}"
+        )
         st.caption(f"Monthly savings: ${result['monthly_savings']:,.2f}")
         st.write(f"Current monthly spending: ${result['base_net']:,.2f}")
         st.progress(1.0)
@@ -99,7 +110,10 @@ def simulation(conn, month):
 def peers(conn):
     result = compare_with_peers(conn)
     window = last_full_months(result["months_compared"])
-    st.caption(f"Share of spending from {window[0]} to {window[-1]}. " f"Peer group: {result['segment']} ({result['segment_size']:,} users).")
+    st.caption(
+        f"Share of spending from {window[0]} to {window[-1]}. "
+        f"Peer group: {result['segment']} ({result['segment_size']:,} users)."
+    )
     rows = pd.DataFrame(result["by_category"])
     rows["Category"] = rows.category.map(label)
     rows = rows.rename(columns={"user_share_pct": "You", "peers_share_pct": "Peers"})
@@ -111,7 +125,12 @@ def peers(conn):
             y=alt.Y("Category:N", title=None, sort=None, axis=alt.Axis(labelLimit=210)),
             yOffset="Group:N",
             x=alt.X("Share:Q", title="Share of spending (%)", axis=alt.Axis(tickCount=4)),
-            color=alt.Color("Group:N", title=None, legend=alt.Legend(orient="top"), scale=alt.Scale(domain=["You", "Peers"], range=["#249885", "#879bcc"])),
+            color=alt.Color(
+                "Group:N",
+                title=None,
+                legend=alt.Legend(orient="top"),
+                scale=alt.Scale(domain=["You", "Peers"], range=["#249885", "#879bcc"]),
+            ),
             tooltip=["Category", "Group", alt.Tooltip("Share:Q", title="Share (%)", format=".1f")],
         )
     )
@@ -120,7 +139,16 @@ def peers(conn):
 
 @st.fragment
 def insights_panel(user, month):
-    choice = st.segmented_control("Analysis", ["Changes", "Forecast", "What if", "Peers"], default="Changes", label_visibility="collapsed") or "Changes"
+    """Render deterministic spending tools for the selected account without calling the model."""
+    choice = (
+        st.segmented_control(
+            "Analysis",
+            ["Changes", "Forecast", "What if", "Peers"],
+            default="Changes",
+            label_visibility="collapsed",
+        )
+        or "Changes"
+    )
     with closing(db.connect(user)) as conn:
         try:
             if choice == "Changes":

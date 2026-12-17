@@ -22,7 +22,9 @@ def read_audio(path):
     with av.open(str(path)) as clip:
         if not clip.streams.audio:
             raise ValueError("The recording contains no audio.")
-        frames = [out.to_ndarray().ravel() for frame in clip.decode(audio=0) for out in convert.resample(frame)]
+        frames = [
+            out.to_ndarray().ravel() for frame in clip.decode(audio=0) for out in convert.resample(frame)
+        ]
         frames.extend(out.to_ndarray().ravel() for out in convert.resample(None))
 
     if not frames:
@@ -31,6 +33,7 @@ def read_audio(path):
 
 
 def transcribe(path: str | Path, model=None, language=None) -> str:
+    """Decode a recording in the selected language without sending it to the chat model."""
     path = Path(path)
 
     if not path.is_file():
@@ -38,7 +41,9 @@ def transcribe(path: str | Path, model=None, language=None) -> str:
 
     if model is None:
         model = whisper_model()
-    segments, _ = model.transcribe(read_audio(path), vad_filter=True, language=language, condition_on_previous_text=False)
+    segments, _ = model.transcribe(
+        read_audio(path), vad_filter=True, language=language, condition_on_previous_text=False
+    )
     return " ".join(s.text.strip() for s in segments).strip()
 
 
@@ -53,9 +58,10 @@ def main():
 
 def propose(text, llm, client):
     """Ask for one draft only. This function has no path to a database write."""
-    from src import config
     from datetime import date
     from decimal import Decimal
+
+    from src import config
 
     tools = [t for t in client.tools_for_chat_template() if t["function"]["name"] == "add_transaction"]
     messages = [
@@ -78,7 +84,11 @@ def propose(text, llm, client):
         raise ValueError("Invalid draft fields")
 
     amount, description = args.get("amount"), args.get("description")
-    if type(amount) not in (int, float) or not 0 < amount <= 1e9 or Decimal(str(amount)).as_tuple().exponent < -2:
+    if (
+        type(amount) not in (int, float)
+        or not 0 < amount <= 1e9
+        or Decimal(str(amount)).as_tuple().exponent < -2
+    ):
         raise ValueError("Check the amount in USD and cents.")
 
     if not isinstance(description, str) or not 0 < len(description.strip()) <= 200:
@@ -106,9 +116,12 @@ def sync_recording(state, user, model, content, language=None):
 
 
 def voice_panel(user, model, get_client=None, *, in_dialog=False):
-    import streamlit as st
+    """Review speech, then review the structured draft. Only an explicit save writes the transaction."""
     from contextlib import closing, nullcontext
     from tempfile import TemporaryDirectory
+
+    import streamlit as st
+
     from src.agent import open_user
     from src.demo_model import get_model
 
@@ -155,11 +168,15 @@ def voice_panel(user, model, get_client=None, *, in_dialog=False):
                 progress.write("Connecting to the finance tools...")
 
                 with client_context() as client:
-                    progress.write("Waiting for the local model to extract the amount, date and description...")
+                    progress.write(
+                        "Waiting for the local model to extract the amount, date and description..."
+                    )
                     args = propose(text, get_model(model), client)
             state.draft = (source, text, args)
         except Exception as exc:
-            state["voice_error"] = f"No draft created. Check the text and model backend ({type(exc).__name__})."
+            state["voice_error"] = (
+                f"No draft created. Check the text and model backend ({type(exc).__name__})."
+            )
 
         st.rerun(scope="fragment" if in_dialog else "app")
 
@@ -167,31 +184,36 @@ def voice_panel(user, model, get_client=None, *, in_dialog=False):
         st.error(error)
 
     if "draft" in state:
-        st.write(f"Save to demo user {user} in USD?")
-        fields = state.draft[2]
+        review_draft(st, state, user, client_context)
 
-        with st.container(border=True):
-            st.metric("Expense", f"${fields['amount']:,.2f}")
-            st.text(fields["description"])
-            st.caption(f"{fields['date']} | {fields.get('category') or 'Automatic category'}")
 
-        if st.button("Cancel draft"):
-            state.pop("draft")
-            st.rerun()
+def review_draft(st, state, user, client_context):
+    """Submit only the reviewed draft and avoid automatic retries after an uncertain write."""
+    st.write(f"Save to demo user {user} in USD?")
+    fields = state.draft[2]
 
-        if st.button("Confirm and save expense", type="primary"):
-            args = state.pop("draft")[2]
-            try:
-                with client_context() as client:
-                    result = client.call("add_transaction", args)
-            except Exception:
-                st.error("Unknown result. Check transactions before trying again.")
-                return
+    with st.container(border=True):
+        st.metric("Expense", f"${fields['amount']:,.2f}")
+        st.text(fields["description"])
+        st.caption(f"{fields['date']} | {fields.get('category') or 'Automatic category'}")
 
-            if result.get("ok"):
-                st.success("Expense saved. Refresh the dashboard to update the chart.")
-            else:
-                st.error(result.get("error", "Could not save expense."))
+    if st.button("Cancel draft"):
+        state.pop("draft")
+        st.rerun()
+
+    if st.button("Confirm and save expense", type="primary"):
+        args = state.pop("draft")[2]
+        try:
+            with client_context() as client:
+                result = client.call("add_transaction", args)
+        except Exception:
+            st.error("Unknown result. Check transactions before trying again.")
+            return
+
+        if result.get("ok"):
+            st.success("Expense saved. Refresh the dashboard to update the chart.")
+        else:
+            st.error(result.get("error", "Could not save expense."))
 
 
 if __name__ == "__main__":

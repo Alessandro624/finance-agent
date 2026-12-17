@@ -1,8 +1,8 @@
 """Account-scoped Streamlit panels for the local finance demo."""
 
+import sqlite3
 from contextlib import closing
 from datetime import timedelta
-import sqlite3
 
 import pandas as pd
 import streamlit as st
@@ -11,11 +11,13 @@ from src import config, memory, skills
 from src.agent import Agent
 from src.finance import savings
 from src.finance.periods import months_between
-from src.ingestion.pipeline import prepare, ingest_file, add_transaction
+from src.ingestion.pipeline import add_transaction, ingest_file, prepare
 from src.store import db
 
 
 class DashboardAgent(Agent):
+    """Keep chat read-only. Explicit dashboard forms handle account changes and memory writes."""
+
     def reset(self):
         super().reset()
         self.tools = [t for t in self.tools if t["function"]["name"] != "remember"]
@@ -31,7 +33,11 @@ class DashboardAgent(Agent):
         if name == "remember":
             return {"error": "Save a note in Assistant settings."}, False
 
-        if name == "load_skill" and (not self.use_skills or not isinstance(args, dict) or args.get("name") not in [s["name"] for s in skills.index()]):
+        if name == "load_skill" and (
+            not self.use_skills
+            or not isinstance(args, dict)
+            or args.get("name") not in [s["name"] for s in skills.index()]
+        ):
             return {"error": "Choose a listed skill."}, False
         return super()._execute(name, args)
 
@@ -43,7 +49,13 @@ def notify(message):
 
 def statement_files(user):
     root = config.STATEMENTS.resolve()
-    return [p for ext in ("csv", "json") if (p := root / f"user_{int(user)}.{ext}").is_file() and p.resolve().parent == root and not p.is_symlink()]
+    return [
+        p
+        for ext in ("csv", "json")
+        if (p := root / f"user_{int(user)}.{ext}").is_file()
+        and p.resolve().parent == root
+        and not p.is_symlink()
+    ]
 
 
 def import_panel(user):
@@ -74,7 +86,10 @@ def import_panel(user):
             duplicates = report["already_present"] + rejects.pop("duplicate_in_file", 0)
 
             st.session_state.pop("statement_preview", None)
-            notify(f"{path.name}: {report['rows_read']} read, {report['inserted']} imported, " f"{duplicates} duplicates, {sum(rejects.values())} rejected.")
+            notify(
+                f"{path.name}: {report['rows_read']} read, {report['inserted']} imported, "
+                f"{duplicates} duplicates, {sum(rejects.values())} rejected."
+            )
     except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
         st.error(str(exc))
 
@@ -93,7 +108,13 @@ def transactions(user, start, end):
                     st.error("Enter a description.")
                 else:
                     with closing(db.connect(user)) as conn:
-                        r = add_transaction(conn, str(day), amount if kind == "Purchase" else -amount, category, description.strip())
+                        r = add_transaction(
+                            conn,
+                            str(day),
+                            amount if kind == "Purchase" else -amount,
+                            category,
+                            description.strip(),
+                        )
 
                     if r.get("ok"):
                         st.session_state.saved_month = day
@@ -113,10 +134,14 @@ def transactions(user, start, end):
     with closing(db.connect(user)) as conn:
         rows = pd.read_sql_query(query + " ORDER BY date DESC, id DESC", conn, params=params)
 
-    search = st.text_input("Search descriptions", key=f"ledger_search_{user}", placeholder="Merchant or description")
+    search = st.text_input(
+        "Search descriptions", key=f"ledger_search_{user}", placeholder="Merchant or description"
+    )
     if search.strip():
         rows = rows[rows.description.str.contains(search.strip(), case=False, regex=False, na=False)]
-    st.caption(f"{len(rows)} transactions | Net spending: ${rows.amount_usd.sum():,.2f} | Refunds are negative")
+    st.caption(
+        f"{len(rows)} transactions | Net spending: ${rows.amount_usd.sum():,.2f} | Refunds are negative"
+    )
     st.dataframe(
         rows,
         hide_index=True,
@@ -132,9 +157,16 @@ def transactions(user, start, end):
 def goals_panel(user, goals):
     with st.expander("Estimate or create a savings goal"):
         name = st.text_input("Goal name", key=f"name_{user}", max_chars=100)
-        target = st.number_input("Target (USD)", min_value=0.01, value=1000.0, step=0.01, key=f"target_{user}")
+        target = st.number_input(
+            "Target (USD)", min_value=0.01, value=1000.0, step=0.01, key=f"target_{user}"
+        )
         saved = st.number_input("Already saved (USD)", min_value=0.0, step=0.01, key=f"saved_{user}")
-        deadline = st.date_input("Deadline", config.TODAY + timedelta(days=365), min_value=config.TODAY + timedelta(days=1), key=f"deadline_{user}")
+        deadline = st.date_input(
+            "Deadline",
+            config.TODAY + timedelta(days=365),
+            min_value=config.TODAY + timedelta(days=1),
+            key=f"deadline_{user}",
+        )
         periods = max(1, months_between(config.TODAY, deadline))
         remaining = max(0, db.cents(target) - db.cents(saved))
         st.write(f"Estimated monthly contribution: ${(remaining + periods - 1) // periods / 100:,.2f}")

@@ -3,8 +3,8 @@ plus one end-to-end check of a real statement against an independent pandas comp
 
 Run from the finance-agent folder:  python -m pytest -q
 """
+
 import json
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -33,7 +33,7 @@ STATEMENT = """id;date;amount;merchant_id;merchant_city;merchant_state;mcc;use_c
 @pytest.fixture
 def conn(tmp_path):
     c = db.connect("test", tmp_path)
-    db.set_profile(c, income_month_cents=100_000, segment=4)       # $1,000 / month, 'balanced'
+    db.set_profile(c, income_month_cents=100_000, segment=4)  # $1,000 / month, 'balanced'
     path = tmp_path / "bank.csv"
     path.write_text(STATEMENT, encoding="utf-8")
     ingest_file(c, path)
@@ -42,10 +42,19 @@ def conn(tmp_path):
 
 # --- ingestion ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("raw, expected", [
-    ("$-77.00", -77.0), ("12,50 €", 12.5), ("1.234,56", 1234.56), ("1,234.56", 1234.56),
-    ("1,234", 1234.0), ("abc", None), (None, None),
-])
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("$-77.00", -77.0),
+        ("12,50 €", 12.5),
+        ("1.234,56", 1234.56),
+        ("1,234.56", 1234.56),
+        ("1,234", 1234.0),
+        ("abc", None),
+        (None, None),
+    ],
+)
 def test_parse_amount(raw, expected):
     assert parse_amount(raw) == expected
 
@@ -58,18 +67,22 @@ def test_ingestion_report(tmp_path):
     assert report["rows_read"] == 9
     assert report["inserted"] == 6
     assert report["rejected"] == {"failed_transaction": 1, "bad_date": 1, "duplicate_in_file": 1}
-    assert ingest_file(c, path)["already_present"] == 6                # idempotent re-ingestion
+    assert ingest_file(c, path)["already_present"] == 6  # idempotent re-ingestion
 
 
 def test_json_and_missing_columns(tmp_path):
     c = db.connect("j", tmp_path)
     good = tmp_path / "t.json"
-    good.write_text(json.dumps({"transactions": [
-        {"data": "05/10/2019", "importo": "12,50", "descrizione": "pizzeria da Mario"}]}), encoding="utf-8")
+    good.write_text(
+        json.dumps(
+            {"transactions": [{"data": "05/10/2019", "importo": "12,50", "descrizione": "pizzeria da Mario"}]}
+        ),
+        encoding="utf-8",
+    )
     report = ingest_file(c, good)
     assert report["inserted"] == 1 and report["categorized_by"] == {"keywords": 1}
     row = c.execute("SELECT date, amount_cents, category FROM transactions").fetchone()
-    assert tuple(row) == ("2019-10-05 00:00:00", 1250, "dining")      # day-first date, decimal comma
+    assert tuple(row) == ("2019-10-05 00:00:00", 1250, "dining")  # day-first date, decimal comma
     bad = tmp_path / "bad.csv"
     bad.write_text("when,how much\n2019-01-01,3\n", encoding="utf-8")
     with pytest.raises(IngestionError, match="Missing required column"):
@@ -78,16 +91,23 @@ def test_json_and_missing_columns(tmp_path):
 
 def test_add_transaction(conn):
     assert add_transaction(conn, "2019-10-30", 12, "", "supermarket", "voice")["category"] == "groceries"
-    assert add_transaction(conn, "2019-10-30", 12, "", "supermarket", "voice")["ok"] is False   # duplicate
+    assert add_transaction(conn, "2019-10-30", 12, "", "supermarket", "voice")["ok"] is False  # duplicate
     assert add_transaction(conn, "ieri", 5, "dining")["ok"] is False
 
 
 # --- reports -----------------------------------------------------------------------------------
 
+
 def test_summary_totals(conn):
     s = reports.summary(conn, "2019-09-01", "2019-09-30")
-    assert s["total"] == {"spent": 200.5, "refunds": 10.0, "net": 190.5, "n_purchases": 3,
-                          "avg_purchase": 66.83, "max_purchase": 100.0}
+    assert s["total"] == {
+        "spent": 200.5,
+        "refunds": 10.0,
+        "net": 190.5,
+        "n_purchases": 3,
+        "avg_purchase": 66.83,
+        "max_purchase": 100.0,
+    }
     by = {g["category"]: g for g in s["by_category"]}
     assert by["dining"]["net"] == 30.5 and by["groceries"]["share_pct"] == 52.5
 
@@ -102,10 +122,14 @@ def test_summary_by_month_and_errors(conn):
 
 
 def test_top_expenses(conn):
-    assert [t["amount"] for t in reports.top_expenses(conn, "2019-09-01", "2019-10-31", n=2)] == [200.0, 100.0]
+    assert [t["amount"] for t in reports.top_expenses(conn, "2019-09-01", "2019-10-31", n=2)] == [
+        200.0,
+        100.0,
+    ]
 
 
 # --- budget & alerts ---------------------------------------------------------------------------
+
 
 def test_50_30_20_partition(conn):
     b = budget.partition_budget(conn, "50/30/20", history_months=2)
@@ -127,7 +151,7 @@ def test_alerts(conn):
     budget.set_budget(conn, "2019-10", {"groceries": 250, "dining": 50})
     a = alerts.check_alerts(conn, "2019-10")
     status = {r["category"]: r["status"] for r in a["details"]}
-    assert status == {"groceries": "warning", "dining": "exceeded"}       # 80% and 160%
+    assert status == {"groceries": "warning", "dining": "exceeded"}  # 80% and 160%
     with pytest.raises(ValueError, match="No budget"):
         alerts.check_alerts(conn, "2019-08")
     with pytest.raises(ValueError, match="Unknown categories"):
@@ -135,6 +159,7 @@ def test_alerts(conn):
 
 
 # --- savings & peers ---------------------------------------------------------------------------
+
 
 def test_savings_goal(conn):
     g = savings.create_goal(conn, "bike", 600, "2020-04-30", already_saved=100)
@@ -154,7 +179,10 @@ def test_peers(conn):
 
 # --- end to end on a real statement --------------------------------------------------------------
 
-@pytest.mark.skipif(not (config.STATEMENTS / "user_1971.csv").exists(), reason="run export_statements.py first")
+
+@pytest.mark.skipif(
+    not (config.STATEMENTS / "user_1971.csv").exists(), reason="run export_statements.py first"
+)
 def test_real_statement_matches_pandas(tmp_path):
     """Totals computed through ingestion + SQL must equal an independent pandas computation."""
     path = config.STATEMENTS / "user_1971.csv"
@@ -172,6 +200,7 @@ def test_real_statement_matches_pandas(tmp_path):
 
 def test_bounds_defaults():
     from src.finance.periods import bounds
+
     assert bounds(None, "2019-08-31") == ("2019-08-01 00:00:00", "2019-09-01 00:00:00")
     assert bounds("2019-10-05", None)[0] == "2019-10-05 00:00:00"
     assert bounds(None, None)[0] == "2019-10-01 00:00:00"

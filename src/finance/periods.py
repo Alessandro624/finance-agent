@@ -1,4 +1,5 @@
 """Date helpers shared by the finance modules. All periods are inclusive [start, end]."""
+
 import calendar
 import re
 from datetime import date, timedelta
@@ -66,7 +67,11 @@ def bounds(start: str | None, end: str | None) -> tuple[str, str]:
     only `end` -> the month of `end` (a model asking 'up to 2019-08-31' means August);
     only `start` -> from `start` up to TODAY."""
     e = period_endpoint(end, end=True) if end else config.TODAY
-    s = period_endpoint(start) if start else (period_endpoint(end) if end and re.fullmatch(r"[0-9]{4}", end) else e.replace(day=1))
+    s = (
+        period_endpoint(start)
+        if start
+        else (period_endpoint(end) if end and re.fullmatch(r"[0-9]{4}", end) else e.replace(day=1))
+    )
     if s > e:
         raise PeriodError(f"Start {s} is after end {e}.")
     return f"{s} 00:00:00", f"{e + timedelta(days=1)} 00:00:00"

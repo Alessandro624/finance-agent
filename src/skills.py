@@ -7,6 +7,7 @@ skills/<name>/SKILL.md starts with a front matter:
     ---
     body: the steps (loaded only when the model calls load_skill)
 """
+
 from pathlib import Path
 
 from src import config

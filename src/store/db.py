@@ -1,6 +1,7 @@
 """SQLite access layer. Only parameterized queries: the LLM never writes SQL."""
+
 import sqlite3
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from src import config
@@ -30,9 +31,10 @@ def connect(user: str | int, db_dir: Path | None = None) -> sqlite3.Connection:
 
 
 def set_profile(conn: sqlite3.Connection, **values) -> None:
-    conn.executemany("INSERT INTO profile(key, value) VALUES (?, ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                     [(k, str(v)) for k, v in values.items()])
+    conn.executemany(
+        "INSERT INTO profile(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [(k, str(v)) for k, v in values.items()],
+    )
     conn.commit()
 
 
@@ -48,10 +50,18 @@ def income_month_cents(conn: sqlite3.Connection) -> int | None:
 def init_user(user: int, db_dir: Path | None = None) -> sqlite3.Connection:
     """Create the database of a dataset user and store the profile exported in profiles.json."""
     import json
+
     profiles = json.loads((config.STATEMENTS / "profiles.json").read_text(encoding="utf-8"))
     p = profiles[str(user)]
     conn = connect(user, db_dir)
-    set_profile(conn, user_id=user, income_month_cents=cents(p["yearly_income"] / 12),
-                total_debt_cents=cents(p["total_debt"]), credit_score=p["credit_score"],
-                age=p["age"], segment=p["segment"], segment_name=p["segment_name"])
+    set_profile(
+        conn,
+        user_id=user,
+        income_month_cents=cents(p["yearly_income"] / 12),
+        total_debt_cents=cents(p["total_debt"]),
+        credit_score=p["credit_score"],
+        age=p["age"],
+        segment=p["segment"],
+        segment_name=p["segment_name"],
+    )
     return conn

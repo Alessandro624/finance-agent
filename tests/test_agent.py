@@ -7,7 +7,9 @@ from src import config, guardrails
 from src.agent import Agent
 from src.llm import Generation, parse_tool_calls
 
-pytestmark = pytest.mark.skipif(not (config.STATEMENTS / "profiles.json").exists(), reason="run scripts/export_statements.py first")
+pytestmark = pytest.mark.skipif(
+    not (config.STATEMENTS / "profiles.json").exists(), reason="run scripts/export_statements.py first"
+)
 S = '<|"|>'
 
 
@@ -41,11 +43,20 @@ def mcp(tmp_path_factory):
 
 
 def make(mcp, replies, tmp_path, **kw):
-    return Agent(ScriptedLLM(replies), mcp, 1971, memory_dir=tmp_path, confirm=guardrails.auto_confirm(True), **kw)
+    return Agent(
+        ScriptedLLM(replies), mcp, 1971, memory_dir=tmp_path, confirm=guardrails.auto_confirm(True), **kw
+    )
 
 
 def test_tool_then_answer(mcp, tmp_path):
-    agent = make(mcp, [call("get_summary", start="2019-09-01", end="2019-09-30", group_by=None), "In September you spent $4,407.61 net."], tmp_path)
+    agent = make(
+        mcp,
+        [
+            call("get_summary", start="2019-09-01", end="2019-09-30", group_by=None),
+            "In September you spent $4,407.61 net.",
+        ],
+        tmp_path,
+    )
     t = agent.chat("How much did I spend in September 2019?")
     assert t.answer == "In September you spent $4,407.61 net." and t.llm_calls == 2
     assert t.tool_calls[0]["ok"] and not t.unsupported_numbers
@@ -54,14 +65,28 @@ def test_tool_then_answer(mcp, tmp_path):
 
 
 def test_verifier_catches_invented_number(mcp, tmp_path):
-    agent = make(mcp, [call("get_summary", start="2019-09-01", end="2019-09-30", group_by=None), "You spent $4,500.00.", "You spent $4,407.61."], tmp_path)
+    agent = make(
+        mcp,
+        [
+            call("get_summary", start="2019-09-01", end="2019-09-30", group_by=None),
+            "You spent $4,500.00.",
+            "You spent $4,407.61.",
+        ],
+        tmp_path,
+    )
     t = agent.chat("How much did I spend in September 2019?")
     assert t.verifier_retries == 1 and t.answer == "You spent $4,407.61." and not t.unsupported_numbers
     assert "do not come from any tool" in agent.messages[-2]["content"]
 
 
 def test_confirmation_denied(mcp, tmp_path):
-    agent = Agent(ScriptedLLM([call("add_savings_contribution", name="car", amount=100), "Ok, nothing saved."]), mcp, 1971, memory_dir=tmp_path, confirm=guardrails.auto_confirm(False))
+    agent = Agent(
+        ScriptedLLM([call("add_savings_contribution", name="car", amount=100), "Ok, nothing saved."]),
+        mcp,
+        1971,
+        memory_dir=tmp_path,
+        confirm=guardrails.auto_confirm(False),
+    )
     t = agent.chat("save 100 for the car")
     assert not t.tool_calls[0]["ok"] and "did NOT confirm" in t.tool_calls[0]["result"]["error"]
 
@@ -78,7 +103,13 @@ def test_parse_error_feedback_and_loop(mcp, tmp_path):
 def test_memory_skill_and_context_clearing(mcp, tmp_path):
     agent = make(
         mcp,
-        [call("remember", note="prefers answers in Italian"), call("load_skill", name="monthly-report"), call("get_budget", month="2019-09"), call("get_budget", month="2019-08"), "Fatto."],
+        [
+            call("remember", note="prefers answers in Italian"),
+            call("load_skill", name="monthly-report"),
+            call("get_budget", month="2019-09"),
+            call("get_budget", month="2019-08"),
+            "Fatto.",
+        ],
         tmp_path,
         keep_tool_results=2,
     )

@@ -20,8 +20,8 @@ def conn(tmp_path):
 
 
 def add_rows(conn, *rows):
-    for date, amount, category in rows:
-        result = add_transaction(conn, date, amount, category, description=category)
+    for day, amount, category in rows:
+        result = add_transaction(conn, day, amount, category, description=category)
         assert result["ok"], result
 
 
@@ -52,7 +52,11 @@ def test_insights_net_changes_and_refunds(statement):
     assert [row["category"] for row in rows] == sorted(config.CATEGORIES)
     by_category = {row["category"]: row for row in rows}
     assert by_category["groceries"] == {
-        "category": "groceries", "net_a": 80, "net_b": 120, "difference": 40, "change_pct": 50,
+        "category": "groceries",
+        "net_a": 80,
+        "net_b": 120,
+        "difference": 40,
+        "change_pct": 50,
     }
     assert by_category["dining"]["change_pct"] == -75
     assert sum(Decimal(str(row["difference"])) for row in rows) == Decimal(str(result["difference"]))
@@ -103,8 +107,9 @@ def test_insights_unchanged_spending(conn):
 
 @pytest.mark.parametrize("refund, base, difference", [(-10, 0, 5), (-15, -5, 10)])
 def test_insights_nonpositive_baseline(conn, refund, base, difference):
-    add_rows(conn, ("2019-09-01", 10, "dining"), ("2019-09-02", refund, "dining"),
-             ("2019-10-01", 5, "dining"))
+    add_rows(
+        conn, ("2019-09-01", 10, "dining"), ("2019-09-02", refund, "dining"), ("2019-10-01", 5, "dining")
+    )
     result = get_spending_insights(conn, "2019-09", "2019-10")
     row = next(r for r in result["by_category"] if r["category"] == "dining")
     for item in (result, row):
@@ -178,11 +183,14 @@ def test_forecast_excludes_partial_month_and_later_transactions(statement, monke
     assert result["monthly_forecast"] == 140
 
 
-@pytest.mark.parametrize("category, september, october, average", [
-    ("transport", 20, 0, 10),
-    ("travel", 0, 3, 1.50),
-    ("home", 0, 0, 0),
-])
+@pytest.mark.parametrize(
+    "category, september, october, average",
+    [
+        ("transport", 20, 0, 10),
+        ("travel", 0, 3, 1.50),
+        ("home", 0, 0, 0),
+    ],
+)
 def test_forecast_absent_category_counts_as_zero(statement, category, september, october, average):
     result = forecast_spending(statement, history_months=2, category=category)
     assert result["history_net"] == {"2019-09": september, "2019-10": october}
@@ -196,8 +204,7 @@ def test_forecast_missing_month_inside_window(conn):
 
 
 def test_forecast_refunds_can_exceed_purchases(conn):
-    add_rows(conn, ("2019-09-01", 10, "dining"), ("2019-09-02", -20, "dining"),
-             ("2019-10-01", 30, "dining"))
+    add_rows(conn, ("2019-09-01", 10, "dining"), ("2019-09-02", -20, "dining"), ("2019-10-01", 30, "dining"))
     result = forecast_spending(conn, history_months=2)
     assert result["history_net"] == {"2019-09": -10, "2019-10": 30}
     assert result["monthly_forecast"] == 10
@@ -247,10 +254,13 @@ def test_simulation_default_month_and_percentages(statement, pct, simulated, sav
     assert result["monthly_savings"] == result["total_savings"] == savings
 
 
-@pytest.mark.parametrize("base, simulated, monthly, total", [
-    (1.01, 0.51, 0.50, 3.00),
-    (1.03, 0.51, 0.52, 3.12),
-])
+@pytest.mark.parametrize(
+    "base, simulated, monthly, total",
+    [
+        (1.01, 0.51, 0.50, 3.00),
+        (1.03, 0.51, 0.52, 3.12),
+    ],
+)
 def test_simulation_rounds_monthly_savings_before_multiplying(conn, base, simulated, monthly, total):
     add_rows(conn, ("2019-09-01", base, "groceries"))
     result = simulate_spending(conn, "2019-09", "groceries", 50, months=6)
@@ -287,11 +297,14 @@ def test_simulation_invalid_duration(statement, months):
         simulate_spending(statement, "2019-09", "groceries", 20, months=months)
 
 
-@pytest.mark.parametrize("month, error, message", [
-    ("2019-08", ValueError, "Insufficient data.*2019-08"),
-    ("2019-11", ValueError, "future month"),
-    ("2019-9", PeriodError, "Invalid month"),
-])
+@pytest.mark.parametrize(
+    "month, error, message",
+    [
+        ("2019-08", ValueError, "Insufficient data.*2019-08"),
+        ("2019-11", ValueError, "future month"),
+        ("2019-9", PeriodError, "Invalid month"),
+    ],
+)
 def test_simulation_invalid_reference_month(statement, month, error, message):
     with pytest.raises(error, match=message):
         simulate_spending(statement, month, "groceries", 20)

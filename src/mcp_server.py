@@ -11,6 +11,7 @@ One server instance serves one user, chosen with environment variables:
 Run standalone (stdio transport):
     FINANCE_USER=1971 python -m src.mcp_server
 """
+
 import functools
 import os
 import sqlite3
@@ -27,7 +28,7 @@ from src.ingestion import pipeline
 from src.ingestion.loaders import IngestionError
 from src.store import db
 
-Category = Literal[tuple(config.CATEGORIES)]          # constrains the model to valid categories
+Category = Literal[tuple(config.CATEGORIES)]  # constrains the model to valid categories
 MonthCount = Annotated[int, Field(strict=True, ge=1)]
 ReductionPercent = Annotated[float, Field(strict=True, ge=0, le=100)]
 GroupBy = Literal["category", "month", "week", "day", "weekday"]
@@ -49,12 +50,14 @@ def conn() -> sqlite3.Connection:
 
 def safe(fn):
     """Turn expected failures into an error message the model can act on (instead of a crash)."""
+
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
         except (ValueError, PeriodError, IngestionError, KeyError) as e:
             return {"error": str(e)}
+
     return wrapper
 
 
@@ -63,6 +66,7 @@ def tool(fn):
 
 
 # ---------------------------------------------------------------- ingestion
+
 
 @tool
 def ingest_file(filename: str) -> dict:
@@ -73,6 +77,7 @@ def ingest_file(filename: str) -> dict:
         filename: name of a file in the statements folder, e.g. "user_1971.csv"
     """
     from src.ingestion.access import owned_statement
+
     path = owned_statement(config.STATEMENTS, os.environ.get("FINANCE_USER", ""), filename)
     return pipeline.ingest_file(conn(), path)
 
@@ -92,9 +97,14 @@ def add_transaction(date: str, amount: float, description: str, category: Catego
 
 # ---------------------------------------------------------------- reporting
 
+
 @tool
-def get_summary(start: str | None = None, end: str | None = None, group_by: GroupBy | None = "category",
-                category: Category | None = None) -> dict:
+def get_summary(
+    start: str | None = None,
+    end: str | None = None,
+    group_by: GroupBy | None = "category",
+    category: Category | None = None,
+) -> dict:
     """Spending totals of a period: spent (purchases), refunds (money received back), net
     (spent - refunds), number and average of purchases, optionally broken down by category,
     month, week, day or weekday (with % share). Use group_by='category' to find which
@@ -136,8 +146,9 @@ def get_spending_insights(month_a: str, month_b: str) -> dict:
 
 
 @tool
-def forecast_spending(history_months: MonthCount = 3, months_ahead: MonthCount = 1,
-                      category: Category | None = None) -> dict:
+def forecast_spending(
+    history_months: MonthCount = 3, months_ahead: MonthCount = 1, category: Category | None = None
+) -> dict:
     """Estimate future net spending from the average of recent complete months.
     Returns a constant monthly estimate and the total for the period starting next month.
 
@@ -150,8 +161,9 @@ def forecast_spending(history_months: MonthCount = 3, months_ahead: MonthCount =
 
 
 @tool
-def simulate_spending(month: str, category: Category, reduction_pct: ReductionPercent,
-                      months: MonthCount = 1) -> dict:
+def simulate_spending(
+    month: str, category: Category, reduction_pct: ReductionPercent, months: MonthCount = 1
+) -> dict:
     """Simulate a percentage cut in one category's net spending after refunds.
     Returns simulated spending, monthly savings and total savings. No budget or records change.
 
@@ -165,8 +177,9 @@ def simulate_spending(month: str, category: Category, reduction_pct: ReductionPe
 
 
 @tool
-def get_top_expenses(start: str | None = None, end: str | None = None, n: int = 5,
-                     category: Category | None = None) -> list[dict]:
+def get_top_expenses(
+    start: str | None = None, end: str | None = None, n: int = 5, category: Category | None = None
+) -> list[dict]:
     """The n largest single purchases of a period (not category totals: use get_summary for those).
 
     Args:
@@ -179,9 +192,16 @@ def get_top_expenses(start: str | None = None, end: str | None = None, n: int = 
 
 
 @tool
-def find_transactions(start: str | None = None, end: str | None = None, category: Category | None = None,
-                      text: str | None = None, city: str | None = None, min_amount: float | None = None,
-                      max_amount: float | None = None, limit: int = 10) -> dict:
+def find_transactions(
+    start: str | None = None,
+    end: str | None = None,
+    category: Category | None = None,
+    text: str | None = None,
+    city: str | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    limit: int = 10,
+) -> dict:
     """Search single transactions by period, category, description text, city or amount range.
     Returns how many match and the most recent ones. Use get_summary for totals, not this tool.
 
@@ -200,9 +220,11 @@ def find_transactions(start: str | None = None, end: str | None = None, category
 
 # ---------------------------------------------------------------- budget & alerts
 
+
 @tool
-def partition_budget(strategy: Strategy = "50/30/20", income: float | None = None,
-                     savings_rate: float = 0.20) -> dict:
+def partition_budget(
+    strategy: Strategy = "50/30/20", income: float | None = None, savings_rate: float = 0.20
+) -> dict:
     """PROPOSE monthly spending limits per category (nothing is saved). Strategies:
     "50/30/20" = 50% needs, 30% wants, 20% savings, split following the user's habits;
     "historical" = the average of the last 6 months; "peers" = the spending mix of similar users.
@@ -238,7 +260,9 @@ def set_strategy_budget(month: str, strategy: Strategy = "50/30/20") -> dict:
         month: YYYY-MM
         strategy: budget strategy to apply"""
     plan = budget.partition_budget(conn(), strategy)
-    return budget.set_budget(conn(), month, {a["category"]: a["limit"] for a in plan["allocations"]}, strategy)
+    return budget.set_budget(
+        conn(), month, {a["category"]: a["limit"] for a in plan["allocations"]}, strategy
+    )
 
 
 @tool
@@ -269,6 +293,7 @@ def check_alerts(month: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- savings
+
 
 @tool
 def create_savings_goal(name: str, target: float, deadline: str, already_saved: float = 0.0) -> dict:
@@ -316,8 +341,12 @@ def kb():
     global _kb
     if _kb is None:
         from src.retrieval.index import KBIndex
-        _kb = KBIndex(Path(os.environ.get("FINANCE_KB_DIR", config.DATA / "kb")), strategy="heading",
-                      retriever=os.environ.get("FINANCE_KB_RETRIEVER", "hybrid"))
+
+        _kb = KBIndex(
+            Path(os.environ.get("FINANCE_KB_DIR", config.DATA / "kb")),
+            strategy="heading",
+            retriever=os.environ.get("FINANCE_KB_RETRIEVER", "hybrid"),
+        )
     return _kb
 
 
@@ -336,14 +365,20 @@ def search_finance_kb(query: str, k: int = 3) -> dict:
 
 # ---------------------------------------------------------------- profile & peers
 
+
 @tool
 def get_user_profile() -> dict:
     """The user's profile: monthly income, total debt, credit score, age and spending segment."""
     p = db.get_profile(conn())
-    return {"monthly_income": db.dollars(int(p.get("income_month_cents", 0))),
-            "total_debt": db.dollars(int(p.get("total_debt_cents", 0))),
-            "credit_score": p.get("credit_score"), "age": p.get("age"),
-            "segment": p.get("segment_name"), "today": str(config.TODAY), "currency": config.CURRENCY}
+    return {
+        "monthly_income": db.dollars(int(p.get("income_month_cents", 0))),
+        "total_debt": db.dollars(int(p.get("total_debt_cents", 0))),
+        "credit_score": p.get("credit_score"),
+        "age": p.get("age"),
+        "segment": p.get("segment_name"),
+        "today": str(config.TODAY),
+        "currency": config.CURRENCY,
+    }
 
 
 @tool
@@ -362,4 +397,4 @@ if __name__ == "__main__":
     # running stdio loop hangs on Windows. Skipped when FINANCE_KB_PRELOAD=0.
     if os.environ.get("FINANCE_KB_PRELOAD", "1") != "0":
         kb().search("warm up", 1)
-    mcp.run()          # stdio transport
+    mcp.run()  # stdio transport

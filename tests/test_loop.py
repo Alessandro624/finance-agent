@@ -1,6 +1,6 @@
 from src.agent import Agent
-from src.llm import Generation
 from src.guardrails import auto_confirm
+from src.llm import Generation
 
 
 class Model:
@@ -22,5 +22,7 @@ class MCP:
 
 def test_write_not_repeated():
     mcp = MCP()
-    result = Agent(Model(), mcp, 4, use_memory=False, use_skills=False, confirm=auto_confirm(True)).chat("Add expense")
+    result = Agent(Model(), mcp, 4, use_memory=False, use_skills=False, confirm=auto_confirm(True)).chat(
+        "Add expense"
+    )
     assert result.stopped == "loop" and mcp.writes == 1

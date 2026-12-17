@@ -41,6 +41,7 @@ class ReadOnlyMCP:
 
 
 def budget_request(text):
+    """Route explicit edits to review while keeping questions and hypothetical changes in chat."""
     import re
 
     text = " ".join(text.lower().replace("\u2019", "'").split())
@@ -49,7 +50,9 @@ def budget_request(text):
     if re.search(r"\b(?:simulate|simulation|change if|how would|how could|how will)\b", text):
         return False
 
-    return re.search(r"\bbudgets?\b", text, re.I) and re.search(r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I)
+    return re.search(r"\bbudgets?\b", text, re.I) and re.search(
+        r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I
+    )
 
 
 def budget_defaults(text, selected):
@@ -79,9 +82,15 @@ def split_limits(total, categories):
 
 
 def save_reviewed(conn, month, total, limits, previous, strategy="custom"):
+    """Check totals and detect changes since the draft was opened before saving."""
     from src.store.db import cents
 
-    if total <= 0 or not limits or any(v < 0 for v in limits.values()) or sum(map(cents, limits.values())) != cents(total):
+    if (
+        total <= 0
+        or not limits
+        or any(v < 0 for v in limits.values())
+        or sum(map(cents, limits.values())) != cents(total)
+    ):
         raise ValueError("Category limits must add up to the monthly spending limit.")
 
     with conn:

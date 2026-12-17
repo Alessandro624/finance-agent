@@ -19,6 +19,7 @@ Outputs (data/processed/):
     segments.csv          client_id, segment, split, protagonist flag
     segment_profiles.csv  per-segment medians (the "peer" reference)
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -35,8 +36,8 @@ OUT = ROOT / "data" / "processed"
 
 START, END = "2014-11-01", "2019-10-31 23:59:59"
 N_MONTHS = 60
-MIN_INCOME = 15_000      # yearly $, drops clients with placeholder incomes (e.g. $1)
-MIN_TX = 2_000           # successful purchases in 5 years, to have a usable history
+MIN_INCOME = 15_000  # yearly $, drops clients with placeholder incomes (e.g. $1)
+MIN_TX = 2_000  # successful purchases in 5 years, to have a usable history
 SEED = 42
 TEST_FRACTION = 0.3
 
@@ -59,28 +60,32 @@ def build_features() -> pd.DataFrame:
         users[c] = money(users[c])
     users = users.set_index("id")[["current_age", "gender", "yearly_income", "total_debt", "credit_score"]]
 
-    tx = pd.read_csv(RAW / "transactions_data.csv",
-                     usecols=["date", "client_id", "amount", "mcc", "errors", "use_chip"])
+    tx = pd.read_csv(
+        RAW / "transactions_data.csv", usecols=["date", "client_id", "amount", "mcc", "errors", "use_chip"]
+    )
     tx["date"] = pd.to_datetime(tx["date"])
     first_seen = tx.groupby("client_id")["date"].min()
-    tx = tx[(tx["date"] >= START) & (tx["date"] <= END) & tx["errors"].isna()]   # only successful tx
+    tx = tx[(tx["date"] >= START) & (tx["date"] <= END) & tx["errors"].isna()]  # only successful tx
     tx["amount"] = money(tx["amount"])
-    purchases = tx[tx["amount"] > 0].copy()                                      # refunds excluded
+    purchases = tx[tx["amount"] > 0].copy()  # refunds excluded
 
     cat_map, categories = load_category_map()
     purchases["category"] = purchases["mcc"].map(cat_map).fillna("other")
 
     g = purchases.groupby("client_id")
-    feats = pd.DataFrame({
-        "n_tx": g.size(),
-        "spend_month": g["amount"].sum() / N_MONTHS,
-        "avg_ticket": g["amount"].mean(),
-        "online_pct": g["use_chip"].apply(lambda s: (s == "Online Transaction").mean()),
-        "n_refunds": tx[tx["amount"] < 0].groupby("client_id").size(),
-    }).fillna({"n_refunds": 0})
+    feats = pd.DataFrame(
+        {
+            "n_tx": g.size(),
+            "spend_month": g["amount"].sum() / N_MONTHS,
+            "avg_ticket": g["amount"].mean(),
+            "online_pct": g["use_chip"].apply(lambda s: (s == "Online Transaction").mean()),
+            "n_refunds": tx[tx["amount"] < 0].groupby("client_id").size(),
+        }
+    ).fillna({"n_refunds": 0})
 
-    shares = purchases.pivot_table(index="client_id", columns="category", values="amount",
-                                   aggfunc="sum", fill_value=0)
+    shares = purchases.pivot_table(
+        index="client_id", columns="category", values="amount", aggfunc="sum", fill_value=0
+    )
     shares = shares.reindex(columns=categories, fill_value=0)
     shares = shares.div(shares.sum(axis=1), axis=0).add_prefix("share_")
 
@@ -97,14 +102,16 @@ def build_features() -> pd.DataFrame:
 
 def model_matrix(feats: pd.DataFrame) -> np.ndarray:
     """Features used by k-means: log-scaled ratios + spending mix, standardized."""
-    X = pd.DataFrame({
-        "log_spend_ratio": np.log(feats["spend_ratio"]),
-        "log_debt_ratio": np.log1p(feats["debt_ratio"]),
-        "credit_score": feats["credit_score"],
-        "age": feats["current_age"],
-        "online_pct": feats["online_pct"],
-        "log_avg_ticket": np.log(feats["avg_ticket"]),
-    })
+    X = pd.DataFrame(
+        {
+            "log_spend_ratio": np.log(feats["spend_ratio"]),
+            "log_debt_ratio": np.log1p(feats["debt_ratio"]),
+            "credit_score": feats["credit_score"],
+            "age": feats["current_age"],
+            "online_pct": feats["online_pct"],
+            "log_avg_ticket": np.log(feats["avg_ticket"]),
+        }
+    )
     X = X.join(feats.filter(like="share_"))
     return StandardScaler().fit_transform(X)
 
@@ -122,20 +129,22 @@ def choose_k(X: np.ndarray, k_range=range(4, 9)) -> tuple[int, pd.DataFrame]:
 def name_segment(p: pd.Series) -> str:
     """Readable name from the segment medians, with explicit (symbolic) rules checked in order."""
     if p["share_money_transfer"] > 0.30:
-        return "transfer_heavy"        # most of the spending is money transfers
+        return "transfer_heavy"  # most of the spending is money transfers
     if p["share_transport"] > 0.30 and p["online_pct"] > 0.25:
-        return "commuter_online"       # car / transport costs + many online purchases
+        return "commuter_online"  # car / transport costs + many online purchases
     if p["share_dining"] > 0.20:
-        return "dining_out"            # restaurants and bars dominate
+        return "dining_out"  # restaurants and bars dominate
     if p["spend_ratio"] < 1.0:
-        return "balanced"              # spends less than it earns
+        return "balanced"  # spends less than it earns
     if p["share_groceries"] + p["share_health_personal_care"] > 0.30:
-        return "household"             # groceries, pharmacy, everyday needs
+        return "household"  # groceries, pharmacy, everyday needs
     return f"segment_{p.name}"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--k", type=int, help="number of segments (default: best silhouette in 4..8)")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -165,8 +174,16 @@ def main():
         test_ids = rng.choice(members.index, size=round(len(members) * TEST_FRACTION), replace=False)
         seg.loc[test_ids, "split"] = "test"
 
-    profile_cols = ["income_month", "spend_month", "spend_ratio", "debt_ratio", "credit_score",
-                    "current_age", "online_pct", "avg_ticket"] + list(feats.filter(like="share_").columns)
+    profile_cols = [
+        "income_month",
+        "spend_month",
+        "spend_ratio",
+        "debt_ratio",
+        "credit_score",
+        "current_age",
+        "online_pct",
+        "avg_ticket",
+    ] + list(feats.filter(like="share_").columns)
     profiles = feats[profile_cols].join(seg["segment"]).groupby("segment").median()
     profiles.insert(0, "n_clients", seg.groupby("segment").size())
     profiles.insert(0, "name", profiles.apply(name_segment, axis=1))

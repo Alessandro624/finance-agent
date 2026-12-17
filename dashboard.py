@@ -1,29 +1,42 @@
 """Local single-operator demo. Start with streamlit run dashboard.py."""
 
+import os
 import sqlite3
-import altair as alt
-import pandas as pd
 from contextlib import closing
+from html import escape
 from importlib.util import find_spec
 
-from html import escape
-
+import altair as alt
+import pandas as pd
 import streamlit as st
+
 from src import config
 from src.agent import open_user
-from src.finance import budget, reports, savings
-from src.finance.periods import month_bounds, shift_month, last_full_months
+from src.demo_access import (
+    ReadOnlyMCP,
+    budget_defaults,
+    budget_request,
+    budget_rows,
+    save_reviewed,
+    split_limits,
+)
 from src.demo_insights import insights_panel
 from src.demo_model import get_model, model_options
-from src.demo_workspace import DashboardAgent, assistant_settings, transactions, import_panel, goals_panel
+from src.demo_workspace import DashboardAgent, assistant_settings, goals_panel, import_panel, transactions
+from src.finance import budget, reports, savings
+from src.finance.periods import last_full_months, month_bounds, shift_month
 from src.store import db
-from src.demo_access import ReadOnlyMCP, budget_rows, budget_request, budget_defaults, split_limits, save_reviewed
 
-st.set_page_config(page_title="Spending overview", page_icon=":material/account_balance_wallet:", layout="wide")
+st.set_page_config(
+    page_title="Spending overview", page_icon=":material/account_balance_wallet:", layout="wide"
+)
 
 
-@st.cache_resource(scope="session", max_entries=1, on_release=lambda client: client.close(), show_spinner=False)
+@st.cache_resource(
+    scope="session", max_entries=1, on_release=lambda client: client.close(), show_spinner=False
+)
 def session_client(account):
+    """Reuse one MCP process per session and close it when the account changes."""
     return open_user(account, ingest=False)
 
 
@@ -47,13 +60,30 @@ with st.sidebar:
     st.header("Workspace")
     user = st.selectbox("Sample account", users)
     st.caption("Local demo. Anyone using this page can select a sample account.")
-    month_date = st.date_input("Reporting month", key="report_date", min_value="2010-01-01", max_value="2100-12-31")
+    month_date = st.date_input(
+        "Reporting month", key="report_date", min_value="2010-01-01", max_value="2100-12-31"
+    )
     previous, following = st.columns(2)
-    previous.button("Previous", icon=":material/chevron_left:", on_click=move_month, args=(-1,), disabled=month_date.strftime("%Y-%m") == "2010-01", width="stretch")
-    following.button("Next", icon=":material/chevron_right:", on_click=move_month, args=(1,), disabled=month_date.strftime("%Y-%m") == "2100-12", width="stretch")
-    model = st.selectbox("Chat model", model_options())
+    previous.button(
+        "Previous",
+        icon=":material/chevron_left:",
+        on_click=move_month,
+        args=(-1,),
+        disabled=month_date.strftime("%Y-%m") == "2010-01",
+        width="stretch",
+    )
+    following.button(
+        "Next",
+        icon=":material/chevron_right:",
+        on_click=move_month,
+        args=(1,),
+        disabled=month_date.strftime("%Y-%m") == "2100-12",
+        width="stretch",
+    )
+    models = model_options()
+    preferred = os.getenv("FINANCE_DEMO_MODEL")
+    model = st.selectbox("Chat model", models, index=models.index(preferred) if preferred in models else 0)
 
-state = st.session_state
 if user not in state.get("initialized_accounts", set()):
     with closing(db.init_user(user)):
         pass
@@ -87,6 +117,131 @@ if show_chat:
 else:
     overview = st.container()
 
+
+def render_spending(monthly, month, summary):
+    """Chart monthly totals and rank categories by gross purchases before refunds."""
+    if monthly:
+        st.subheader("Six-month trend")
+        measure = (
+            st.segmented_control(
+                "Trend measure",
+                ["Net spending", "Purchases", "Refunds"],
+                default="Net spending",
+                label_visibility="collapsed",
+            )
+            or "Net spending"
+        )
+        field = {"Net spending": "net", "Purchases": "spent", "Refunds": "refunds"}[measure]
+        months = [shift_month(month, i) for i in range(-5, 1)]
+        trend = pd.DataFrame([{"Month": m, "Amount": monthly.get(m, {}).get(field)} for m in months])
+        chart = (
+            alt.Chart(trend)
+            .mark_bar(cornerRadiusEnd=5, size=34)
+            .encode(
+                x=alt.X("Month:N", title=None, axis=alt.Axis(labelAngle=0), sort=months),
+                y=alt.Y("Amount:Q", title=None, axis=alt.Axis(format="$~s")),
+                color=alt.condition(alt.datum.Month == month, alt.value("#168677"), alt.value("#83b7b1")),
+                tooltip=["Month:N", alt.Tooltip("Amount:Q", title=measure, format="$,.2f")],
+            )
+            .properties(height=185)
+        )
+        st.altair_chart(chart, width="stretch")
+        if len(monthly) < 6:
+            st.caption("Blank months have no recorded transactions.")
+
+    st.subheader("Purchases by category")
+    rows = sorted(
+        (r for r in summary["by_category"] if r["spent"] > 0),
+        key=lambda r: r["spent"],
+        reverse=True,
+    )
+    if rows:
+        mode = st.radio("Show", ["Top 5", "All categories"], horizontal=True)
+        total = summary["total"]["spent"]
+        bars = []
+        for row in rows[:5] if mode == "Top 5" else rows:
+            share = 100 * row["spent"] / total
+            name = escape(row["category"].replace("_", " ").capitalize())
+            bars.append(
+                f"<li><div>{name}<b>${row['spent']:,.2f} ({share:.1f}%)</b></div>"
+                f"<div class='track'><i style='width:{share:.3f}%'></i></div></li>"
+            )
+        st.html(
+            """<style>
+        .finance-bars {list-style:none;padding:0;margin:0}
+        .finance-bars li {margin:0 0 .85rem}
+        .finance-bars li div {display:flex;justify-content:space-between;gap:.2rem 1rem;flex-wrap:wrap;overflow-wrap:anywhere}
+        .finance-bars b {font-weight:500;font-variant-numeric:tabular-nums}
+        .finance-bars .track {background:color-mix(in srgb,currentColor 9%,transparent);border-radius:1rem;margin-top:.3rem}
+        .finance-bars i {height:.5rem;border-radius:1rem;background:#188478}
+        </style><ul class="finance-bars">"""
+            + "".join(bars)
+            + "</ul>"
+        )
+        st.caption("Shares use all purchases before refunds.")
+        with st.expander("View amounts"):
+            st.dataframe(
+                [
+                    {
+                        "Category": r["category"].replace("_", " ").capitalize(),
+                        "Purchases (USD)": r["spent"],
+                        "Refunds (USD)": r["refunds"],
+                        "Net (USD)": r["net"],
+                    }
+                    for r in summary["by_category"]
+                ],
+                hide_index=True,
+            )
+    else:
+        st.info("No purchases this month. Open Import statement to load sample data.")
+
+
+def render_plans(stored_budget, limits, goals, user):
+    """Only categories with a limit count towards the budget progress bar."""
+    st.subheader("Monthly budget")
+
+    if limits:
+        st.caption(f"Allocation: {stored_budget['strategy'].capitalize()}")
+        limit = stored_budget["total"]
+        spent = sum(row["spent"] for row in limits if row["limit"] is not None)
+        remaining = limit - spent
+        st.progress(
+            min(1.0, max(0.0, spent / limit)) if limit else 0.0,
+            text=f"Budgeted categories: ${spent:,.2f} of ${limit:,.2f}",
+        )
+        if remaining < 0:
+            st.warning(f"${-remaining:,.2f} over budget")
+        else:
+            st.caption(f"${remaining:,.2f} remaining across budgeted categories")
+        st.dataframe(
+            [
+                {
+                    "Category": r["category"].replace("_", " ").capitalize(),
+                    "Spent (USD)": r["spent"],
+                    "Limit (USD)": r["limit"],
+                    "Status": r["status"].replace("_", " ").capitalize(),
+                }
+                for r in limits
+            ],
+            hide_index=True,
+        )
+    else:
+        st.caption("This account has no budget for the selected month.")
+
+    st.subheader("Savings goals")
+    for goal in goals:
+        with st.container(border=True):
+            st.write(goal["goal"])
+            st.progress(
+                min(1.0, max(0.0, goal["progress_pct"] / 100)),
+                text=f"${goal['saved']:,.2f} of ${goal['target']:,.2f} | Due {goal['deadline']}",
+            )
+
+    if not goals:
+        st.caption("No savings goals for this account.")
+    goals_panel(user, goals)
+
+
 with overview:
     st.title("Spending overview")
     st.caption(f"{month_date:%B %Y} | Account {user} | USD")
@@ -99,18 +254,27 @@ with overview:
         if prior and month in monthly:
             delta = amount - prior[field]
             comparison = f"{delta:+,.2f} USD vs previous month" if delta else "Same as previous month"
-        cards.append(f"<div class='finance-card'><span>{label}</span>" f"<strong>${amount:,.2f}</strong><small>{comparison}</small></div>")
+        cards.append(
+            f"<div class='finance-card'><span>{label}</span>"
+            f"<strong>${amount:,.2f}</strong><small>{comparison}</small></div>"
+        )
 
-    st.html("""<style>
+    st.html(
+        """<style>
     .finance-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem;margin-bottom:.6rem}
     .finance-card {border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:1rem;padding:.85rem}
     .finance-card:first-child {background:#11594f;color:white;border-color:#11594f}
     .finance-card strong {display:block;font-size:clamp(1.25rem,1.8vw,1.85rem);line-height:1.35;margin:.35rem 0;
                           overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
     .finance-card small {opacity:.85}
-    </style><div class="finance-cards">""" + "".join(cards) + "</div>")
+    </style><div class="finance-cards">"""
+        + "".join(cards)
+        + "</div>"
+    )
 
-    spending, insights, plans, ledger, imports = st.tabs(["Spending", "Insights", "Budget & goals", "Transactions", "Import statement"])
+    spending, insights, plans, ledger, imports = st.tabs(
+        ["Spending", "Insights", "Budget & goals", "Transactions", "Import statement"]
+    )
 
     with insights:
         insights_panel(user, month)
@@ -122,90 +286,10 @@ with overview:
         import_panel(user)
 
     with spending:
-        if monthly:
-            st.subheader("Six-month trend")
-            measure = st.segmented_control("Trend measure", ["Net spending", "Purchases", "Refunds"], default="Net spending", label_visibility="collapsed") or "Net spending"
-            field = {"Net spending": "net", "Purchases": "spent", "Refunds": "refunds"}[measure]
-            months = [shift_month(month, i) for i in range(-5, 1)]
-            trend = pd.DataFrame([{"Month": m, "Amount": monthly.get(m, {}).get(field)} for m in months])
-            chart = (
-                alt.Chart(trend)
-                .mark_bar(cornerRadiusEnd=5, size=34)
-                .encode(
-                    x=alt.X("Month:N", title=None, axis=alt.Axis(labelAngle=0), sort=months),
-                    y=alt.Y("Amount:Q", title=None, axis=alt.Axis(format="$~s")),
-                    color=alt.condition(alt.datum.Month == month, alt.value("#168677"), alt.value("#83b7b1")),
-                    tooltip=["Month:N", alt.Tooltip("Amount:Q", title=measure, format="$,.2f")],
-                )
-                .properties(height=185)
-            )
-            st.altair_chart(chart, width="stretch")
-            if len(monthly) < 6:
-                st.caption("Blank months have no recorded transactions.")
-
-        st.subheader("Purchases by category")
-        rows = sorted(
-            (r for r in summary["by_category"] if r["spent"] > 0),
-            key=lambda r: r["spent"],
-            reverse=True,
-        )
-        if rows:
-            mode = st.radio("Show", ["Top 5", "All categories"], horizontal=True)
-            total = summary["total"]["spent"]
-            bars = []
-            for row in rows[:5] if mode == "Top 5" else rows:
-                share = 100 * row["spent"] / total
-                name = escape(row["category"].replace("_", " ").capitalize())
-                bars.append(f"<li><div>{name}<b>${row['spent']:,.2f} ({share:.1f}%)</b></div>" f"<div class='track'><i style='width:{share:.3f}%'></i></div></li>")
-            st.html("""<style>
-            .finance-bars {list-style:none;padding:0;margin:0}
-            .finance-bars li {margin:0 0 .85rem}
-            .finance-bars li div {display:flex;justify-content:space-between;gap:.2rem 1rem;flex-wrap:wrap;overflow-wrap:anywhere}
-            .finance-bars b {font-weight:500;font-variant-numeric:tabular-nums}
-            .finance-bars .track {background:color-mix(in srgb,currentColor 9%,transparent);border-radius:1rem;margin-top:.3rem}
-            .finance-bars i {height:.5rem;border-radius:1rem;background:#188478}
-            </style><ul class="finance-bars">""" + "".join(bars) + "</ul>")
-            st.caption("Shares use all purchases before refunds.")
-            with st.expander("View amounts"):
-                st.dataframe(
-                    [{"Category": r["category"].replace("_", " ").capitalize(), "Purchases (USD)": r["spent"], "Refunds (USD)": r["refunds"], "Net (USD)": r["net"]} for r in summary["by_category"]],
-                    hide_index=True,
-                )
-        else:
-            st.info("No purchases this month. Open Import statement to load sample data.")
+        render_spending(monthly, month, summary)
 
     with plans:
-        st.subheader("Monthly budget")
-
-        if limits:
-            st.caption(f"Allocation: {stored_budget['strategy'].capitalize()}")
-            limit = stored_budget["total"]
-            spent = sum(row["spent"] for row in limits if row["limit"] is not None)
-            remaining = limit - spent
-            st.progress(min(1.0, max(0.0, spent / limit)) if limit else 0.0, text=f"Budgeted categories: ${spent:,.2f} of ${limit:,.2f}")
-            if remaining < 0:
-                st.warning(f"${-remaining:,.2f} over budget")
-            else:
-                st.caption(f"${remaining:,.2f} remaining across budgeted categories")
-            st.dataframe(
-                [
-                    {"Category": r["category"].replace("_", " ").capitalize(), "Spent (USD)": r["spent"], "Limit (USD)": r["limit"], "Status": r["status"].replace("_", " ").capitalize()}
-                    for r in limits
-                ],
-                hide_index=True,
-            )
-        else:
-            st.caption("This account has no budget for the selected month.")
-
-        st.subheader("Savings goals")
-        for goal in goals:
-            with st.container(border=True):
-                st.write(goal["goal"])
-                st.progress(min(1.0, max(0.0, goal["progress_pct"] / 100)), text=f"${goal['saved']:,.2f} of ${goal['target']:,.2f} | Due {goal['deadline']}")
-
-        if not goals:
-            st.caption("No savings goals for this account.")
-        goals_panel(user, goals)
+        render_plans(stored_budget, limits, goals, user)
 
 
 def start_budget(text):
@@ -216,22 +300,38 @@ def start_budget(text):
 
 
 def budget_editor():
+    """Edit a draft without persisting it until the user confirms."""
     draft = state.budget_review
     key = draft["id"]
     st.subheader("Review monthly budget")
 
     if "previous" not in draft:
-        strategies = {"custom": "Custom", "50/30/20": "50/30/20", "historical": "Historical spending", "peers": "Similar users"}
-        strategy = st.selectbox("Allocation", list(strategies), format_func=strategies.get, key=key + "_strategy")
+        strategies = {
+            "custom": "Custom",
+            "50/30/20": "50/30/20",
+            "historical": "Historical spending",
+            "peers": "Similar users",
+        }
+        strategy = st.selectbox(
+            "Allocation", list(strategies), format_func=strategies.get, key=key + "_strategy"
+        )
         if strategy != "custom":
-            st.caption("Strategies use the account profile and reference data. Choose Custom for a fixed spending limit.")
+            st.caption(
+                "Strategies use the account profile and reference data. Choose Custom for a fixed spending limit."
+            )
             if strategy in ("historical", "50/30/20"):
                 window = last_full_months(6)
                 st.caption(f"Spending history: {window[0]} to {window[-1]}. Missing months count as zero.")
         with st.form(key + "_setup"):
             target = st.date_input("Budget month (any day)", draft["target"])
             if strategy == "custom":
-                total = st.number_input("Monthly spending limit (USD)", min_value=0.0, max_value=1e9, value=draft["amount"], step=0.01)
+                total = st.number_input(
+                    "Monthly spending limit (USD)",
+                    min_value=0.0,
+                    max_value=1e9,
+                    value=draft["amount"],
+                    step=0.01,
+                )
                 categories = st.multiselect("Categories", config.CATEGORIES, default=["groceries", "dining"])
 
             if st.form_submit_button("Preview limits"):
@@ -247,13 +347,22 @@ def budget_editor():
                             plan = budget.partition_budget(conn, strategy)
                             total = plan["total_budget"]
                             if total <= 0:
-                                raise ValueError("No spending to allocate. Import a statement or choose another strategy.")
+                                raise ValueError(
+                                    "No spending to allocate. Import a statement or choose another strategy."
+                                )
                             limits = {a["category"]: a["limit"] for a in plan["allocations"]}
                             draft["plan"] = plan
                 except (ValueError, sqlite3.Error, FileNotFoundError, KeyError) as exc:
                     st.error(str(exc))
                 else:
-                    draft.update(target=target, period=period, amount=total, previous=previous, limits=limits, strategy=strategy)
+                    draft.update(
+                        target=target,
+                        period=period,
+                        amount=total,
+                        previous=previous,
+                        limits=limits,
+                        strategy=strategy,
+                    )
                     st.rerun()
     else:
         previous = draft["previous"]
@@ -262,24 +371,42 @@ def budget_editor():
         if previous["limits"]:
             st.warning("Confirming replaces the entire budget for this month.")
             with st.expander("Current limits"):
-                st.dataframe([{"Category": c, "Current USD": v} for c, v in previous["limits"].items()], hide_index=True)
+                st.dataframe(
+                    [{"Category": c, "Current USD": v} for c, v in previous["limits"].items()],
+                    hide_index=True,
+                )
 
         edited = draft["limits"]
         if plan := draft.get("plan"):
-            st.caption(f"Income: ${plan['income_month']:,.2f} | Planned savings: ${plan['savings_target']:,.2f}")
+            st.caption(
+                f"Income: ${plan['income_month']:,.2f} | Planned savings: ${plan['savings_target']:,.2f}"
+            )
             for note in plan["notes"]:
                 st.info(note)
-            st.dataframe([{"Category": c.replace("_", " ").capitalize(), "Limit (USD)": f"{v:,.2f}"} for c, v in edited.items()], hide_index=True)
+            st.dataframe(
+                [
+                    {"Category": c.replace("_", " ").capitalize(), "Limit (USD)": f"{v:,.2f}"}
+                    for c, v in edited.items()
+                ],
+                hide_index=True,
+            )
         else:
             st.caption("Edit the equal starting split. The limits must add up to the monthly total.")
 
         with st.form(key + "_review"):
             if not plan:
-                edited = {c: st.number_input(c.replace("_", " ").capitalize(), min_value=0.0, max_value=1e9, value=v, step=0.01) for c, v in edited.items()}
+                edited = {
+                    c: st.number_input(
+                        c.replace("_", " ").capitalize(), min_value=0.0, max_value=1e9, value=v, step=0.01
+                    )
+                    for c, v in edited.items()
+                }
             if st.form_submit_button("Confirm budget", type="primary"):
                 try:
                     with closing(db.connect(user)) as conn:
-                        saved = save_reviewed(conn, draft["period"], draft["amount"], edited, previous, draft["strategy"])
+                        saved = save_reviewed(
+                            conn, draft["period"], draft["amount"], edited, previous, draft["strategy"]
+                        )
                 except (ValueError, sqlite3.Error, FileNotFoundError, KeyError) as exc:
                     st.error(str(exc))
                 else:
@@ -301,7 +428,10 @@ def clear_chat():
 
 @st.fragment
 def open_assistant():
-    st.caption(f"Budget changes require confirmation. Reference date {config.TODAY}. Include the period in your question.")
+    """Route budget edits to review and send ordinary questions to the read-only agent."""
+    st.caption(
+        f"Budget changes require confirmation. Reference date {config.TODAY}. Include the period in your question."
+    )
     if "budget_review" in state:
         budget_editor()
         return
@@ -339,7 +469,15 @@ def open_assistant():
 
         try:
             client = session_client(user)
-            agent = DashboardAgent(get_model(model), ReadOnlyMCP(client), user, use_memory=use_memory, use_skills=use_skills, log=show_progress, confirm=lambda *_: False)
+            agent = DashboardAgent(
+                get_model(model),
+                ReadOnlyMCP(client),
+                user,
+                use_memory=use_memory,
+                use_skills=use_skills,
+                log=show_progress,
+                confirm=lambda *_: False,
+            )
 
             if state.context:
                 agent.messages = [agent.messages[0], *state.context[1:]]
@@ -375,5 +513,10 @@ if show_chat:
         open_assistant()
 
 with st.sidebar:
-    if find_spec("src.voice") is not None and st.button("Record expense", icon=":material/mic:"):
+    if (
+        os.getenv("FINANCE_DEMO_VOICE", "1") == "1"
+        and find_spec("faster_whisper")
+        and find_spec("av")
+        and st.button("Record expense", icon=":material/mic:")
+    ):
         open_recorder()

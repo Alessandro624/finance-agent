@@ -7,6 +7,7 @@ Strategies (all return monthly limits per category + a savings target):
   * 'peers'     : the spending mix of the user's segment (median shares), scaled to the income
                   left after the savings target.
 """
+
 import sqlite3
 
 import pandas as pd
@@ -44,8 +45,13 @@ def historical_average(conn: sqlite3.Connection, months: int = 6) -> dict[str, i
     return {c: max(0, round(sum(v) / months)) for c, v in per_month.items()}
 
 
-def partition_budget(conn: sqlite3.Connection, strategy: str = "50/30/20", income: float | None = None,
-                     savings_rate: float = 0.20, history_months: int = 6) -> dict:
+def partition_budget(
+    conn: sqlite3.Connection,
+    strategy: str = "50/30/20",
+    income: float | None = None,
+    savings_rate: float = 0.20,
+    history_months: int = 6,
+) -> dict:
     if strategy not in STRATEGIES:
         raise ValueError(f"Unknown strategy '{strategy}'. Use one of {STRATEGIES}.")
     income_c = cents(income) if income is not None else income_month_cents(conn)
@@ -73,22 +79,38 @@ def partition_budget(conn: sqlite3.Connection, strategy: str = "50/30/20", incom
         savings = income_c - sum(limits.values())
         notes.append(f"Mix based on the median of segment '{prof['name']}' ({int(prof['n_clients'])} users).")
 
-    allocations = [{"category": c, "limit": dollars(limits.get(c, 0)),
-                    "historical_avg": dollars(hist.get(c, 0)),
-                    "group": "need" if c in config.NEEDS else "want"} for c in config.CATEGORIES]
+    allocations = [
+        {
+            "category": c,
+            "limit": dollars(limits.get(c, 0)),
+            "historical_avg": dollars(hist.get(c, 0)),
+            "group": "need" if c in config.NEEDS else "want",
+        }
+        for c in config.CATEGORIES
+    ]
     allocations.sort(key=lambda a: a["limit"], reverse=True)
-    by_group = {"needs": dollars(sum(limits.get(c, 0) for c in config.NEEDS)),
-                "wants": dollars(sum(limits.get(c, 0) for c in config.WANTS))}
-    return {"strategy": strategy, "income_month": dollars(income_c), "total_by_group": by_group,
-            "total_budget": dollars(sum(limits.values())),
-            "savings_target": dollars(savings), "historical_total": dollars(sum(hist.values())),
-            "history_months": history_months, "allocations": allocations, "notes": notes}
+    by_group = {
+        "needs": dollars(sum(limits.get(c, 0) for c in config.NEEDS)),
+        "wants": dollars(sum(limits.get(c, 0) for c in config.WANTS)),
+    }
+    return {
+        "strategy": strategy,
+        "income_month": dollars(income_c),
+        "total_by_group": by_group,
+        "total_budget": dollars(sum(limits.values())),
+        "savings_target": dollars(savings),
+        "historical_total": dollars(sum(hist.values())),
+        "history_months": history_months,
+        "allocations": allocations,
+        "notes": notes,
+    }
 
 
-def set_budget(conn: sqlite3.Connection, month: str, allocations: dict[str, float],
-               strategy: str = "custom") -> dict:
+def set_budget(
+    conn: sqlite3.Connection, month: str, allocations: dict[str, float], strategy: str = "custom"
+) -> dict:
     """Save the monthly limits {category: dollars} for 'YYYY-MM' (replaces the previous ones)."""
-    month_bounds(month)                                       # validates the format
+    month_bounds(month)  # validates the format
     unknown = [c for c in allocations if c not in config.CATEGORIES]
     if unknown:
         raise ValueError(f"Unknown categories {unknown}. Valid: {config.CATEGORIES}")
@@ -97,15 +119,19 @@ def set_budget(conn: sqlite3.Connection, month: str, allocations: dict[str, floa
         raise ValueError(f"Negative limits for {negative}.")
     rows = [(month, c, cents(v), strategy) for c, v in allocations.items()]
     conn.execute("DELETE FROM budgets WHERE month = ?", (month,))
-    conn.executemany("INSERT INTO budgets(month, category, limit_cents, strategy) VALUES (?, ?, ?, ?)",
-                     rows)
+    conn.executemany("INSERT INTO budgets(month, category, limit_cents, strategy) VALUES (?, ?, ?, ?)", rows)
     conn.commit()
     return get_budget(conn, month)
 
 
 def get_budget(conn: sqlite3.Connection, month: str) -> dict:
-    rows = conn.execute("SELECT category, limit_cents, strategy FROM budgets WHERE month = ? "
-                        "ORDER BY limit_cents DESC", (month,)).fetchall()
-    return {"month": month, "strategy": rows[0]["strategy"] if rows else None,
-            "total": dollars(sum(r["limit_cents"] for r in rows)),
-            "limits": {r["category"]: dollars(r["limit_cents"]) for r in rows}}
+    rows = conn.execute(
+        "SELECT category, limit_cents, strategy FROM budgets WHERE month = ? ORDER BY limit_cents DESC",
+        (month,),
+    ).fetchall()
+    return {
+        "month": month,
+        "strategy": rows[0]["strategy"] if rows else None,
+        "total": dollars(sum(r["limit_cents"] for r in rows)),
+        "limits": {r["category"]: dollars(r["limit_cents"]) for r in rows},
+    }

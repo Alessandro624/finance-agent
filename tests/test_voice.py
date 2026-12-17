@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+
 from src.voice import transcribe
 
 
@@ -24,6 +25,7 @@ def test_transcription_only(tmp_path):
 
 def test_draft_does_not_write():
     import pytest
+
     from src.voice import propose
 
     class Client:

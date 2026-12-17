@@ -1,6 +1,7 @@
 """System prompt, built with the anatomy seen in Lab01: role, rules, context, format.
 Instructions are in English (small models follow English more reliably); the answer language
 follows the user."""
+
 from src import config
 
 SYSTEM_TEMPLATE = """You are a personal finance assistant. You help one user track expenses, plan budgets and reach savings goals.
@@ -75,20 +76,32 @@ Assistant: simulate_spending(month="2018-05", category="travel", reduction_pct=1
 """
 
 
-def build_system_prompt(profile: dict | None = None, memory: str | None = None,
-                        skills_index: list[dict] | None = None) -> str:
-    profile_txt = "\n".join(f"- {k}: {v}" for k, v in (profile or {}).items()) or "- unknown, call get_user_profile"
-    memory_block = f"\n<memory>\nNotes saved in previous sessions:\n{memory.strip()}\n</memory>\n" if memory else ""
+def build_system_prompt(
+    profile: dict | None = None, memory: str | None = None, skills_index: list[dict] | None = None
+) -> str:
+    profile_txt = (
+        "\n".join(f"- {k}: {v}" for k, v in (profile or {}).items()) or "- unknown, call get_user_profile"
+    )
+    memory_block = (
+        f"\n<memory>\nNotes saved in previous sessions:\n{memory.strip()}\n</memory>\n" if memory else ""
+    )
     skills_block = ""
     if skills_index:
         lines = "\n".join(f"- {s['name']}: {s['description']}" for s in skills_index)
-        skills_block = (f"\n<skills>\nProcedures you can load with load_skill(name) when the request matches:\n"
-                        f"{lines}\n</skills>\n")
+        skills_block = (
+            f"\n<skills>\nProcedures you can load with load_skill(name) when the request matches:\n"
+            f"{lines}\n</skills>\n"
+        )
         if any(s["name"] == "spending-analysis" for s in skills_index):
             skills_block += SPENDING_EXAMPLES
-    return SYSTEM_TEMPLATE.format(today=config.TODAY, this_month=config.TODAY.strftime("%Y-%m"),
-                                  currency=config.CURRENCY, profile=profile_txt,
-                                  memory_block=memory_block, skills_block=skills_block)
+    return SYSTEM_TEMPLATE.format(
+        today=config.TODAY,
+        this_month=config.TODAY.strftime("%Y-%m"),
+        currency=config.CURRENCY,
+        profile=profile_txt,
+        memory_block=memory_block,
+        skills_block=skills_block,
+    )
 
 
 # Baseline WITHOUT harness: the raw model gets the data in the prompt and must compute alone.

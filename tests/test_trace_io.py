@@ -1,7 +1,7 @@
 import pytest
 
-from eval.trace_io import read_trace
 from eval.run_eval import runtime_identity
+from eval.trace_io import read_trace
 
 ROW = b'{"qid":"q1","exp":"harness","seed":0}'
 
@@ -28,7 +28,10 @@ def test_runtime_identity(monkeypatch):
     from io import BytesIO
     from types import SimpleNamespace
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(b'{"models":[{"name":"test:latest","digest":"abc"}]}'))
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **kw: BytesIO(b'{"models":[{"name":"test:latest","digest":"abc"}]}'),
+    )
     model = SimpleNamespace(host="http://localhost", model_id="test")
     monkeypatch.setenv("FINANCE_KB_RETRIEVER", "hybrid")
     first = runtime_identity(model)
@@ -40,8 +43,9 @@ def test_runtime_identity(monkeypatch):
 
 
 def test_rebuild_csv_after_interruption(tmp_path):
-    from eval.run_eval import rebuild_csv
     import pandas as pd
+
+    from eval.run_eval import rebuild_csv
 
     trace = tmp_path / "test.jsonl"
     csv = tmp_path / "test.csv"

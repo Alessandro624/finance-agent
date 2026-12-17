@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import timedelta
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from src import config
 from src.finance.insights import require_month_data
@@ -15,6 +15,7 @@ def forecast_spending(
     months_ahead: int = 1,
     category: str | None = None,
 ) -> dict:
+    """Project the mean of complete months. Round to cents with half-even before multiplying by the horizon."""
     for name, value in (("history_months", history_months), ("months_ahead", months_ahead)):
         if type(value) is not int or value <= 0:
             raise ValueError(f"{name} must be a positive integer.")

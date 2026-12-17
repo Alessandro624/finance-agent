@@ -1,5 +1,5 @@
 import sqlite3
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from src import config
 from src.finance.insights import require_month_data
@@ -14,6 +14,7 @@ def simulate_spending(
     reduction_pct: float,
     months: int = 1,
 ) -> dict:
+    """Repeat a hypothetical monthly cut. Net refunds yield zero savings. Round half-even before scaling."""
     if category not in config.CATEGORIES:
         raise ValueError(f"Unknown category '{category}'. Valid categories: {config.CATEGORIES}")
     if type(reduction_pct) not in (int, float) or not 0 <= reduction_pct <= 100:

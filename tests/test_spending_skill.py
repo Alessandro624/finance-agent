@@ -10,7 +10,6 @@ from src.mcp_client import FinanceMCP
 from src.store import db
 from tests.test_agent import ScriptedLLM, call
 
-
 NAME = "spending-analysis"
 
 
@@ -38,7 +37,11 @@ def test_spending_examples_require_indexed_skill():
     assert "forecast_spending(" in single and "load_skill(" not in single
     calls = [line for line in multi.splitlines() if line.startswith("Assistant:")]
     assert calls[0] == 'Assistant: load_skill(name="spending-analysis")'
-    assert multi.index("get_spending_insights(") < multi.index("largest_increase") < multi.index("simulate_spending(")
+    assert (
+        multi.index("get_spending_insights(")
+        < multi.index("largest_increase")
+        < multi.index("simulate_spending(")
+    )
     assert skills.load(NAME)["instructions"] not in prompt
 
 
@@ -60,19 +63,29 @@ def test_spending_skill_read_only_workflow(tmp_path, monkeypatch):
         before = list(conn.iterdump())
 
         answer = "Dining rose by $40. Estimated November spending is $110. Simulated savings total $108."
-        model = ScriptedLLM([
-            call("load_skill", name=NAME),
-            call("get_spending_insights", month_a="2019-09", month_b="2019-10"),
-            call("forecast_spending", history_months=3, months_ahead=1),
-            call("simulate_spending", month="2019-10", category="dining", reduction_pct=20, months=6),
-            answer,
-        ])
+        model = ScriptedLLM(
+            [
+                call("load_skill", name=NAME),
+                call("get_spending_insights", month_a="2019-09", month_b="2019-10"),
+                call("forecast_spending", history_months=3, months_ahead=1),
+                call("simulate_spending", month="2019-10", category="dining", reduction_pct=20, months=6),
+                answer,
+            ]
+        )
         with FinanceMCP(1971, tmp_path) as client:
-            agent = Agent(model, ReadOnlyMCP(client), 1971, use_memory=False, use_skills=True,
-                          confirm=guardrails.auto_confirm(False))
-            turn = agent.chat("Which category rose most from September to October 2019? Forecast all "
-                              "November spending from the last three months. How much would I save "
-                              "over six months by cutting that category's October spending by 20%?")
+            agent = Agent(
+                model,
+                ReadOnlyMCP(client),
+                1971,
+                use_memory=False,
+                use_skills=True,
+                confirm=guardrails.auto_confirm(False),
+            )
+            turn = agent.chat(
+                "Which category rose most from September to October 2019? Forecast all "
+                "November spending from the last three months. How much would I save "
+                "over six months by cutting that category's October spending by 20%?"
+            )
         assert list(conn.iterdump()) == before
 
     assert turn.stopped == "answer" and turn.answer == answer and not turn.verifier_retries

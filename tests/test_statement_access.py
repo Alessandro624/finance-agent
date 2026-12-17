@@ -1,4 +1,5 @@
 import pytest
+
 from src.ingestion.access import owned_statement
 
 

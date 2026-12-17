@@ -10,6 +10,7 @@ used from plain scripts and from Jupyter/Colab (which already has a running loop
         tools = client.tools_for_chat_template()
         print(client.call("get_summary", {"start": "2019-09-01", "end": "2019-09-30"}))
 """
+
 import asyncio
 import copy
 import json
@@ -43,7 +44,7 @@ def simplify_schema(schema: dict, param_docs: dict[str, str]) -> dict:
         prop.pop("title", None)
         variants = [v for v in prop.pop("anyOf", []) if v.get("type") != "null"]
         if variants:
-            prop.update(variants[0])                    # Optional[X] -> X (it is simply not required)
+            prop.update(variants[0])  # Optional[X] -> X (it is simply not required)
         if prop.get("default", "x") is None:
             prop.pop("default")
         if name in param_docs:
@@ -69,8 +70,9 @@ class FinanceMCP:
             env["FINANCE_DB_DIR"] = str(db_dir)
         if kb_dir:
             env["FINANCE_KB_DIR"] = str(kb_dir)
-        self._params = StdioServerParameters(command=sys.executable, args=["-m", "src.mcp_server"],
-                                             env=env, cwd=str(ROOT))
+        self._params = StdioServerParameters(
+            command=sys.executable, args=["-m", "src.mcp_server"], env=env, cwd=str(ROOT)
+        )
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._ready = threading.Event()
@@ -92,7 +94,7 @@ class FinanceMCP:
                     self._session = session
                     self._ready.set()
                     await self._stop.wait()
-        except BaseException as e:            # surface start-up errors to the caller
+        except BaseException as e:  # surface start-up errors to the caller
             self._error = e
             self._ready.set()
         finally:
@@ -159,9 +161,16 @@ class FinanceMCP:
             if only and t.name not in only:
                 continue
             summary, param_docs = split_docstring(t.description)
-            out.append({"type": "function", "function": {
-                "name": t.name, "description": summary,
-                "parameters": simplify_schema(t.inputSchema, param_docs)}})
+            out.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": summary,
+                        "parameters": simplify_schema(t.inputSchema, param_docs),
+                    },
+                }
+            )
         return out
 
     def call(self, name: str, arguments: dict | None = None, timeout: float = 120) -> dict | list:
@@ -181,8 +190,10 @@ class FinanceMCP:
         if result.isError:
             # pydantic validation errors etc.: keep them short and actionable for the model
             lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "errors.pydantic" not in ln]
-            return {"error": " | ".join(lines[:4]) if lines else "tool failed",
-                    "hint": f"Check the arguments of '{name}' against its schema."}
+            return {
+                "error": " | ".join(lines[:4]) if lines else "tool failed",
+                "hint": f"Check the arguments of '{name}' against its schema.",
+            }
         if result.structuredContent is not None:
             data = result.structuredContent
             return data["result"] if set(data) == {"result"} else data

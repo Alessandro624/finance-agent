@@ -1,9 +1,10 @@
-from src.agent import Agent
-from src.llm import Generation
-from src.finance.savings import preview_goal
-from src.finance.periods import month_bounds, PeriodError
-from eval.run_eval import score
 import pytest
+
+from eval.run_eval import score
+from src.agent import Agent
+from src.finance.periods import PeriodError, month_bounds
+from src.finance.savings import preview_goal
+from src.llm import Generation
 
 
 class Model:

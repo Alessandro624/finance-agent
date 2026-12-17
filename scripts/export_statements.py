@@ -13,6 +13,7 @@ Usage (from the finance-agent folder):
     python scripts/export_statements.py --clients 12 34 56     # specific clients
     python scripts/export_statements.py --per-segment 4 --split test   # evaluation sample
 """
+
 import argparse
 import json
 import sys
@@ -24,23 +25,40 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src import config  # noqa: E402
 
 START, END = "2014-11-01", "2019-10-31 23:59:59"
-EXPORT_COLS = ["id", "date", "amount", "merchant_id", "merchant_city", "merchant_state", "mcc", "use_chip", "errors"]
+EXPORT_COLS = [
+    "id",
+    "date",
+    "amount",
+    "merchant_id",
+    "merchant_city",
+    "merchant_state",
+    "mcc",
+    "use_chip",
+    "errors",
+]
 JSON_CLIENTS = {4}
 
 
 def select_clients(args) -> list[int]:
+    """Select accounts for the requested split using the prepared segment assignments."""
     seg = pd.read_csv(config.PROCESSED / "segments.csv")
     if args.clients:
         return args.clients
     if args.per_segment:
         pool = seg[(seg["split"] == args.split) & ~seg["protagonist"]]
-        return (pool.groupby("segment").sample(n=args.per_segment, random_state=42)["client_id"]
-                .astype(int).tolist())
+        return (
+            pool.groupby("segment")
+            .sample(n=args.per_segment, random_state=42)["client_id"]
+            .astype(int)
+            .tolist()
+        )
     return seg.loc[seg["protagonist"], "client_id"].astype(int).tolist()
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--clients", type=int, nargs="*")
     parser.add_argument("--per-segment", type=int)
     parser.add_argument("--split", default="test", choices=["dev", "test"])
@@ -50,7 +68,9 @@ def main():
     print("exporting clients:", clients)
 
     keep = []
-    for chunk in pd.read_csv(config.RAW / "transactions_data.csv", chunksize=2_000_000, dtype={"errors": str}):
+    for chunk in pd.read_csv(
+        config.RAW / "transactions_data.csv", chunksize=2_000_000, dtype={"errors": str}
+    ):
         chunk = chunk[chunk["client_id"].isin(clients) & chunk["date"].between(START, END)]
         keep.append(chunk)
     tx = pd.concat(keep)
