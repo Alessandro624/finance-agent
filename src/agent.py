@@ -100,20 +100,33 @@ class Agent:
     def _execute(self, name: str, args: dict) -> tuple[object, bool]:
         if not isinstance(args, dict):
             return {"error": "Arguments must be an object."}, False
+        if not self.use_tools:
+            return {"error": "Tools disabled."}, False
+        if name == "remember":
+            if not self.use_memory:
+                return {"error": "Memory disabled."}, False
+            note = args.get("note")
+            if not isinstance(note, str) or not note.strip():
+                return {"error": "Provide a non-empty note."}, False
+        skill_names = {s["name"] for s in skills.index()}
+        if name == "load_skill" or name in skill_names:
+            if not self.use_skills:
+                return {"error": "Skills disabled."}, False
+            requested = args.get("name") if name == "load_skill" else name
+            if not isinstance(requested, str) or requested not in skill_names:
+                return {"error": "Choose a listed skill."}, False
+            result = skills.load(requested)
+            if name != "load_skill" and "error" not in result:
+                result["note"] = f"'{name}' is a skill, not a tool: follow these instructions using the available tools."
+            return result, "error" not in result
         if name in self.confirm_tools and not self.confirm(name, args):
             return {"error": "The user did NOT confirm this action. Do not retry it; ask what to change."}, False
         if name == "remember":
-            return memory.remember(self.user, args.get("note", ""), self.memory_dir), True
-        if name == "load_skill":
-            return skills.load(args.get("name", "")), True
-        if self.use_tools and self.use_skills and name in {s["name"] for s in skills.index()}:
-            # small models often call a listed skill as if it were a tool: load it instead of failing
-            return {**skills.load(name), "note": f"'{name}' is a skill, not a tool: follow these "
-                    "instructions using the available tools."}, True
-        result = self.mcp.call(name, args)
+            result = memory.remember(self.user, note, self.memory_dir)
+        else:
+            result = self.mcp.call(name, args)
         return result, not (isinstance(result, dict) and "error" in result)
 
-    # ------------------------------------------------------------------ main loop
     def chat(self, user_text: str) -> TurnResult:
         self.messages.append({"role": "user", "content": user_text})
         turn = TurnResult(answer="")
