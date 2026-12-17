@@ -1,5 +1,6 @@
 """SQLite access layer. Only parameterized queries: the LLM never writes SQL."""
 import sqlite3
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from src import config
@@ -7,7 +8,10 @@ from src import config
 
 def cents(x: float) -> int:
     """Dollars -> integer cents, rounding half away from zero."""
-    return int(round(x * 100))
+    amount = Decimal(str(x))
+    if not amount.is_finite():
+        raise ValueError("Amount must be finite.")
+    return int((amount * 100).to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def dollars(c: int | None) -> float:
