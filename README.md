@@ -86,6 +86,8 @@ Notes
 * `eval/results/pilot/` holds the first run with the v1 tool interface (tool interface v1 vs v2 in `summary.md`).
 * The MCP server builds the knowledge-base index before serving: loading torch from inside the
   running stdio loop hangs on Windows (`FINANCE_KB_PRELOAD=0` disables it).
+  The embedding model loads from the local cache first. If missing, it downloads on first use.
+  Set `HF_HUB_OFFLINE=1` only if all required models are already cached and you want to prevent Hub access.
 
 ## Layout
 

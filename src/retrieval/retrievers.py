@@ -13,7 +13,15 @@ _TOKEN = re.compile(r"\w+", re.UNICODE)
 @lru_cache(maxsize=2)
 def embedder(name: str = DEFAULT_EMBEDDER):
     from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(name, device="cpu")
+    from huggingface_hub.constants import HF_HUB_OFFLINE
+
+    # A cached model should not wait for Hub metadata on each MCP startup.
+    try:
+        return SentenceTransformer(name, device="cpu", local_files_only=True)
+    except OSError:
+        if HF_HUB_OFFLINE:
+            raise
+        return SentenceTransformer(name, device="cpu")
 
 
 def tokenize(text: str) -> list[str]:
