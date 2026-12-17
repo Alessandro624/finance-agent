@@ -72,12 +72,13 @@ class FinanceMCP:
         self._params = StdioServerParameters(command=sys.executable, args=["-m", "src.mcp_server"],
                                              env=env, cwd=str(ROOT))
         self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread = threading.Thread(target=self._run, daemon=True)
         self._ready = threading.Event()
         self._stop: asyncio.Event | None = None
         self._session: ClientSession | None = None
         self._error: BaseException | None = None
         self.tools: list = []
+        self.timed_out = False
 
     # ------------------------------------------------------------------ lifecycle
     async def _main(self):
@@ -98,25 +99,48 @@ class FinanceMCP:
             if errlog is not sys.stderr:
                 errlog.close()
 
-    def start(self) -> "FinanceMCP":
+    def _run(self):
+        try:
+            self._task = self._loop.create_task(self._main())
+            self._loop.run_until_complete(self._task)
+        except BaseException as exc:
+            self._error = exc
+            self._ready.set()
+        finally:
+            self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+            self._loop.close()
+
+    def start(self, timeout: float = 180) -> "FinanceMCP":
         self._thread.start()
-        self._task = asyncio.run_coroutine_threadsafe(self._main(), self._loop)
-        # the server builds the knowledge-base index before serving (embedding model load)
-        if not self._ready.wait(timeout=180):
-            raise TimeoutError("MCP server did not start within 180 s.")
+        if not self._ready.wait(timeout=timeout):
+            self.timed_out = True
+            self.close()
+            raise TimeoutError(f"MCP server did not start within {timeout:g} s.")
         if self._error:
-            raise RuntimeError(f"MCP server failed to start: {self._error!r}")
+            self.close()
+            raise RuntimeError(f"MCP server failed to start: {self._error!r}") from self._error
         return self
 
     def close(self):
-        if self._stop is not None:
-            self._loop.call_soon_threadsafe(self._stop.set)
+        if self._thread.ident is None:
+            self._loop.close()
+            return
+
+        def stop():
+            if self._session is None:
+                self._task.cancel()  # initialization has not reached the stop event
+            else:
+                self._stop.set()
+
+        if self._thread.is_alive() and (not self._ready.is_set() or self._session is not None):
             try:
-                self._task.result(timeout=10)
-            except Exception:
-                pass
-        self._loop.call_soon_threadsafe(self._loop.stop)
-        self._thread.join(timeout=5)
+                self._loop.call_soon_threadsafe(stop)
+            except RuntimeError:
+                if not self._loop.is_closed():
+                    raise
+        self._thread.join(timeout=10)
+        if self._thread.is_alive():
+            raise TimeoutError("MCP server did not shut down within 10 s.")
 
     def __enter__(self):
         return self.start()
@@ -142,12 +166,15 @@ class FinanceMCP:
 
     def call(self, name: str, arguments: dict | None = None, timeout: float = 120) -> dict | list:
         """Execute a tool and return its result as Python data ({'error': ...} on failure)."""
+        if self._session is None or not self._thread.is_alive():
+            raise RuntimeError("MCP client is not running.")
         if name not in self.tool_names():
             return {"error": f"Unknown tool '{name}'. Available tools: {self.tool_names()}"}
         fut = asyncio.run_coroutine_threadsafe(self._session.call_tool(name, arguments or {}), self._loop)
         try:
             result = fut.result(timeout=timeout)
         except TimeoutError:
+            self.timed_out = True
             fut.cancel()
             return {"error": f"Tool '{name}' did not answer within {timeout:.0f} s."}
         text = "\n".join(c.text for c in result.content if getattr(c, "type", "") == "text")
