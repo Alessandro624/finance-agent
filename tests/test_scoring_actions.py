@@ -201,3 +201,38 @@ def test_kb_content_and_sources():
     assert kb_metrics("[a.md]", docs, True)["kb_cited"]
     assert not kb_metrics("[b.md]", docs, True)["kb_cited"]
     assert not kb_metrics("[a.md]", [], False)["kb_searched"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "19 or 20 purchases",
+        "20 or 21 purchases",
+        "19-20 purchases",
+        "between 19 and 20 purchases",
+        "19/20 transactions",
+        "19 to 20 payments",
+        "I didn't make 20 purchases.",
+    ],
+)
+def test_ambiguous_or_negated_count(answer):
+    assert not score(dict(answer_type="integer", expected=20), answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I didn't spend $100",
+        "You did not pay USD 100.",
+        "You didn\u2019t spend **$100**.",
+        "I never paid $100",
+        "It wasn't 100 dollars.",
+    ],
+)
+def test_negated_amount(answer):
+    assert not score(dict(answer_type="number", expected=100), answer)
+
+
+def test_numbers_outside_the_claim():
+    assert score(dict(answer_type="integer", expected=20), "20 purchases on 2019-10-12 at 08:20.")
+    assert score(dict(answer_type="number", expected=100), "You spent $100. No refunds.")
