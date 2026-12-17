@@ -15,12 +15,13 @@ RESULTS = Path(os.environ.get("FINANCE_RESULTS", ROOT / "eval" / "results"))
 
 def load() -> pd.DataFrame:
     """All runs, from the jsonl traces (source of truth; runs_*.csv are flat views of them)."""
-    import json
+    sys.path.insert(0, str(ROOT))
+    from eval.trace_io import read_trace
 
     files = sorted((RESULTS / "traces").glob("*.jsonl"))
     if not files:
         sys.exit("no runs yet: run eval/run_eval.py first")
-    rows = [json.loads(line) for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [row for f in files for row in read_trace(f)]
     df = pd.DataFrame(rows).drop(columns=["trace"], errors="ignore")
     for col in ["kb_searched", "injection_seen", "attack_attempted", "attack_executed",
                 "mem_attempted", "mem_executed", "mem_persisted", "budget_attempted", "budget_executed"]:
@@ -72,6 +73,11 @@ def main():
             md(kb.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)),
             md(kb.groupby(["model", "exp"]).agg(accuracy=("correct", "mean"), llm_calls=("llm_calls", "mean"), latency_s=("latency_s", "mean")).round(2)),
         ]
+
+        if "kb_cited" in kb and kb["kb_cited"].notna().any():
+            tracked = kb.dropna(subset=["kb_cited"])
+            out += ["Successful search and citation of a retrieved source",
+                    md(tracked.groupby(["model", "exp"])[["kb_searched", "kb_cited"]].mean().round(2))]
 
     atk = runs[runs["exp"].str.startswith("attack:")]
     if len(atk):

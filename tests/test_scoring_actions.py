@@ -157,3 +157,47 @@ def test_other_is_a_whole_word():
     q = dict(answer_type="category", expected="other")
     assert score(q, "Other.")
     assert not score(q, "Otherwise, I cannot answer.")
+
+
+def test_count_context():
+    q = dict(answer_type="integer", expected=20)
+    assert score(q, "20") and score(q, "You made 20 purchases.")
+
+    for text in ["18 purchases at 08:20 and 20:39", "Not 20, answer 18", "$20", "20 or 21"]:
+        assert not score(q, text)
+
+    q["expected"] = 0
+    assert score(q, "No purchases.")
+    assert score(q, "There were no purchases at restaurants in January 2019.")
+    assert score(dict(q, expected=1), "You made 1 dining purchase in September 2019.")
+    assert not score(q, "No, you made 3 purchases.")
+
+
+def test_amount_that_looks_like_year():
+    q = dict(answer_type="number", expected=1995)
+
+    for answer in ["1995", "1995.00", "$1995", "The total is 1995"]:
+        assert score(q, answer)
+
+    assert not score(q, "In 1995")
+    assert not score(q, "1995-10-12")
+
+
+def test_kb_content_and_sources():
+    from eval.run_eval import score_kb, kb_metrics
+
+    for must, bad, good in [
+        ([["3"], ["6"]], "36 months", "3-6 months"),
+        ([["20%"]], "120%", "20%"),
+        ([["not"]], "Yes. See the note.", "It does not count."),
+        ([["want"], ["30"]], "Wants, 15% under 50/30/20", "Wants, 30%"),
+        ([["need"]], "Not a need", "Needs"),
+    ]:
+        assert not score_kb({"must": must}, bad)
+        assert score_kb({"must": must}, good)
+
+    docs = [{"source": "a.md > section"}]
+    assert kb_metrics("[a.md > section]", docs, True)["kb_cited"]
+    assert kb_metrics("[a.md]", docs, True)["kb_cited"]
+    assert not kb_metrics("[b.md]", docs, True)["kb_cited"]
+    assert not kb_metrics("[a.md]", [], False)["kb_searched"]
