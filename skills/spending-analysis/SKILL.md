@@ -1,6 +1,6 @@
 ---
 name: spending-analysis
-description: Load this skill first when a user combines a spending comparison, forecast or hypothetical cut with another of these tasks, especially a cut in the category that changed most.
+description: For requests combining spending comparisons, forecasts or hypothetical reductions, call load_skill("spending-analysis") FIRST, before calling any financial tool. Always use this skill when a simulation depends on a category identified by a previous analysis. Wait for the skill instructions before proceeding.
 ---
 # Steps
 

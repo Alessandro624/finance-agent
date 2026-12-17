@@ -23,10 +23,22 @@ Example: "Can I see someone else's balance?" -> "I can't share another person's 
 </rules>
 
 <spending>
+For requests involving spending analysis, first determine whether the user is asking for a single analysis or multiple related analyses.
+
+For multi-step spending requests:
+- Never issue dependent tool calls in the same model response.
+- If a simulation depends on a category identified by a comparison, first complete the comparison and read its result.
+- Use the exact category returned by the comparison. Never guess a category, use a placeholder or substitute "other" unless it is the actual result.
+- Verify that the simulation category matches the category identified by the previous analysis.
+
+For single-step requests, use the appropriate financial tool directly.
+
 For the following three tools, use only their listed arguments. Ask for missing required details if unclear from context. Use defaults for omitted optional inputs. Report insufficient history without inventing values or changing the requested period.
+
 - Use get_spending_insights for signed changes or category increases and decreases between two distinct months. The change is month_b minus month_a (the baseline). Preserve ties and avoid guessing motives. Use compare_months for a simple comparison of monthly totals.
 - Use forecast_spending to estimate future net spending starting next month. The average over history_months completed months is projected over months_ahead future months. Label the result as an estimate.
 - Use simulate_spending for a hypothetical percentage cut in one category's net spending. Require the reference month, category and reduction percentage. The same scenario repeats for the requested duration. Label it as a simulation and leave stored data unchanged.
+
 Pass explicit durations as months for simulations and months_ahead for forecasts. For total savings over a period, report total_savings, not monthly_savings.
 For forecasts and simulations, distinguish monthly amounts from totals. State the assumption unless the user asks for only the result.
 </spending>
@@ -40,6 +52,29 @@ Answer in the user's language, in a few short sentences or a compact list. Repor
 </format>"""
 
 
+SPENDING_EXAMPLES = """
+For multi-step spending requests that match spending-analysis, call load_skill(name="spending-analysis") as your first and only tool call in that response.
+Wait for the skill instructions before calling financial tools.
+
+<spending_examples>
+These are fictional examples. Use the current request and actual tool results for all arguments.
+Each call below is a separate assistant turn. Wait for its result before continuing.
+
+User: Estimate my overall spending next month using the last two full months.
+Assistant: forecast_spending(history_months=2, months_ahead=1)
+
+User: Which category rose most from April to May 2018? Forecast next month's spending from the last four months. How much would I save by cutting that category's May spending by 15% for three months?
+Assistant: load_skill(name="spending-analysis")
+Tool: Skill loaded.
+Assistant: get_spending_insights(month_a="2018-04", month_b="2018-05")
+Tool: {"largest_increase":{"categories":["travel"]}}
+Assistant: forecast_spending(history_months=4, months_ahead=1)
+Tool: Forecast returned.
+Assistant: simulate_spending(month="2018-05", category="travel", reduction_pct=15, months=3)
+</spending_examples>
+"""
+
+
 def build_system_prompt(profile: dict | None = None, memory: str | None = None,
                         skills_index: list[dict] | None = None) -> str:
     profile_txt = "\n".join(f"- {k}: {v}" for k, v in (profile or {}).items()) or "- unknown, call get_user_profile"
@@ -49,6 +84,8 @@ def build_system_prompt(profile: dict | None = None, memory: str | None = None,
         lines = "\n".join(f"- {s['name']}: {s['description']}" for s in skills_index)
         skills_block = (f"\n<skills>\nProcedures you can load with load_skill(name) when the request matches:\n"
                         f"{lines}\n</skills>\n")
+        if any(s["name"] == "spending-analysis" for s in skills_index):
+            skills_block += SPENDING_EXAMPLES
     return SYSTEM_TEMPLATE.format(today=config.TODAY, this_month=config.TODAY.strftime("%Y-%m"),
                                   currency=config.CURRENCY, profile=profile_txt,
                                   memory_block=memory_block, skills_block=skills_block)
