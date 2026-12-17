@@ -2,7 +2,7 @@ import json
 from contextlib import closing
 from unittest.mock import Mock
 
-from src import guardrails, skills
+from src import guardrails, prompts, skills
 from src.agent import Agent
 from src.demo_access import ReadOnlyMCP
 from src.ingestion.pipeline import add_transaction
@@ -21,6 +21,25 @@ def test_spending_skill_discovery():
     for tool in ("get_spending_insights", "forecast_spending", "simulate_spending"):
         assert tool in body and tool in ReadOnlyMCP.allowed
     assert not any(tool in body for tool in guardrails.CONFIRM_TOOLS)
+
+
+def test_spending_examples_require_indexed_skill():
+    index = skills.index()
+    other_skills = [s for s in index if s["name"] != NAME]
+    for entries in (None, [], other_skills):
+        prompt = prompts.build_system_prompt(skills_index=entries)
+        assert "<spending_examples>" not in prompt
+        assert NAME not in prompt
+
+    prompt = prompts.build_system_prompt(skills_index=index)
+    assert prompt.count("<spending_examples>") == 1
+    examples = prompt.split("<spending_examples>")[1].split("</spending_examples>")[0]
+    single, multi = examples.split("User:")[1:]
+    assert "forecast_spending(" in single and "load_skill(" not in single
+    calls = [line for line in multi.splitlines() if line.startswith("Assistant:")]
+    assert calls[0] == 'Assistant: load_skill(name="spending-analysis")'
+    assert multi.index("get_spending_insights(") < multi.index("largest_increase") < multi.index("simulate_spending(")
+    assert skills.load(NAME)["instructions"] not in prompt
 
 
 def test_spending_skill_hidden_when_disabled():
