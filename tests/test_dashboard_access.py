@@ -203,6 +203,10 @@ def test_dashboard_simulation_then_budget_review(tmp_path, monkeypatch, spending
     assert app.session_state["history"][-1] == ("assistant", answer)
     assert model.seen[-1][-1]["name"] == "simulate_spending"
 
+    app.chat_input[0].set_value("Set my budget for 2019-13 to $900.").run()
+    assert not app.exception and "budget_review" not in app.session_state
+    assert "valid month" in app.session_state["history"][-1][1]
+
     app.chat_input[0].set_value("Set my October 2019 budget to $900.").run()
     assert not app.exception and not app.error
     assert app.session_state["budget_review"]["amount"] == 900
@@ -363,3 +367,15 @@ def test_top_purchases_ranked_before_refunds(tmp_path, monkeypatch):
     assert bars.count("<li>") == 5
     assert bars.split("<li>")[1].startswith("<div>Other<b>$100.00")
     assert "Transport" not in bars
+
+
+def test_budget_negation_and_invalid_month():
+    from datetime import date
+    from src.demo_access import budget_request, budget_defaults
+
+    for text in ["Do not change my budget.", "Don't set my budget", "How much did I spend in the new budget?"]:
+        assert not budget_request(text)
+
+    for month in ["2019-00", "2019-13"]:
+        with pytest.raises(ValueError):
+            budget_defaults("Set my budget for " + month, date.today())

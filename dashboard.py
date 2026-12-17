@@ -321,8 +321,12 @@ def open_assistant():
             st.write(prompt)
 
         if budget_request(prompt):
-            state.history.extend([("user", prompt), ("assistant", "Review the spending limit and month below. Nothing has been saved.")])
-            start_budget(prompt)
+            try:
+                start_budget(prompt)
+                reply = "Review the spending limit and month below. Nothing has been saved."
+            except ValueError:
+                reply = "Please enter a valid month (YYYY-MM, 01 through 12). Nothing has been saved."
+            state.history.extend([("user", prompt), ("assistant", reply)])
             st.rerun()
         status = st.empty()
         status.info("Opening the finance tools...")

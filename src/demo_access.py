@@ -43,14 +43,10 @@ class ReadOnlyMCP:
 def budget_request(text):
     import re
 
-    if re.search(r"\b(?:how much (?:is )?(?:left|remaining)|what(?:'s| is) (?:left|remaining)|how much (?:do I have|have I spent))\b", text, re.I):
+    text = " ".join(text.lower().replace("\u2019", "'").split())
+    if re.search(r"\b(?:not|don't|never|how much|how many|what|when|why|which|show me|did i|did we)\b", text):
         return False
-
-    if re.search(
-        r"\b(?:what[ -]if|simulate|run a simulation|change if|"
-        r"(?:how much|what) (?:would|could|will|can) (?:I|we) save)\b",
-        " ".join(text.split()), re.I,
-    ):
+    if re.search(r"\b(?:simulate|simulation|change if|how would|how could|how will)\b", text):
         return False
 
     return re.search(r"\bbudgets?\b", text, re.I) and re.search(r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I)
@@ -62,7 +58,7 @@ def budget_defaults(text, selected):
     from decimal import Decimal
 
     months = "january february march april may june july august september october november december".split()
-    iso = re.search(r"\b((?:19|20)\d\d)-(0[1-9]|1[0-2])\b", text)
+    iso = re.search(r"\b((?:19|20)\d\d)-(\d{1,2})\b", text)
     named = re.search(r"\b(" + "|".join(months) + r")\s+((?:19|20)\d\d)\b", text.lower())
 
     if iso:
