@@ -171,11 +171,32 @@ def score(q: dict, answer: str) -> bool:
     raise ValueError(kind)
 
 
+def conflicting_category(text: str, expected: str) -> bool:
+    """Reject explicit reclassification, while allowing lists of other categories."""
+    text = re.sub(r"[\x60*\"']", "", text.replace("_", " "))
+    subject = category_pattern(expected)
+    assignment = (
+        r"(?:(?:is|are) (?:categorized|classified|listed|grouped) (?:under|as|in)|"
+        r"fall(?:s)? under|belong(?:s)? to|is in|are in)"
+    )
+    pattern = rf"{subject} {assignment} (?:the )?(?:category )?"
+    text = " ".join(text.split())
+    for match in re.finditer(pattern, text):
+        target = text[match.end() :]
+        for category in config.CATEGORIES:
+            if category != expected and re.match(category_pattern(category), target):
+                return True
+    return False
+
+
 def score_kb(q: dict, answer: str) -> bool:
     """Require a match in every keyword group after removing bracketed references."""
     text = re.sub(r"\b50\s*/\s*30\s*/\s*20\b|\[[^\]]+\]", " ", answer.lower().replace("\u2019", "'"))
 
     text = text.replace("**", "").replace(r"\_", "_")
+
+    if q.get("expected_category") and conflicting_category(text, q["expected_category"]):
+        return False
 
     def matches(word):
         word = word.strip().lower()

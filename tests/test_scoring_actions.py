@@ -211,6 +211,16 @@ def test_kb_money_transfer_variants():
     question = next(q for q in json.loads(gold.read_text(encoding="utf-8")) if q["id"] == "qa07")
     assert score_kb(question, "A money transfer is a need.")
     assert score_kb(question, 'Money transfers are categorized as a "need".')
+    assert not score_kb(
+        question,
+        "In this app, money transfers are categorized under financial_services. "
+        "According to the passages, they count as needs. [budgeting_50_30_20.md > Needs (50%)]",
+    )
+    assert not score_kb(question, r"Money transfers fall under **financial\_services** and are needs.")
+    assert not score_kb(question, "Money transfers are classified as groceries, a need.")
+    assert score_kb(question, "Money transfers are not classified as financial services. They are needs.")
+    assert score_kb(question, "Money transfers are needs. Other needs include financial_services.")
+    assert score_kb(question, "Money transfers are categorized under money_transfer and count as needs.")
     assert not score_kb(question, "Money transfers are wants.")
     assert not score_kb(question, "Money transfers are not a need.")
     assert score_kb(question, r"money\_transfer is a **need**.")
