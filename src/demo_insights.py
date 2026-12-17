@@ -48,6 +48,10 @@ def changes(conn, month):
 
 
 def forecast(conn):
+    st.caption(
+        f"Forecast reference date: {config.TODAY:%B %d, %Y}. "
+        "Changing the reporting month does not change this forecast."
+    )
     left, right = st.columns(2)
     history = left.selectbox("History in months", [2, 3, 6, 12], index=1)
     horizon = right.selectbox("Months ahead", [1, 2, 3, 6], index=2)
