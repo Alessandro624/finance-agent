@@ -201,6 +201,25 @@ def test_amount_that_looks_like_year():
     assert not score(q, "1995-10-12")
 
 
+def test_kb_money_transfer_variants():
+    import json
+    from pathlib import Path
+
+    from eval.scoring import score_kb
+
+    gold = Path(__file__).resolve().parents[1] / "data" / "eval" / "kb_qa.json"
+    question = next(q for q in json.loads(gold.read_text(encoding="utf-8")) if q["id"] == "qa07")
+    assert score_kb(question, "A money transfer is a need.")
+    assert score_kb(question, 'Money transfers are categorized as a "need".')
+    assert not score_kb(question, "Money transfers are wants.")
+    assert not score_kb(question, "Money transfers are not a need.")
+    assert score_kb(question, r"money\_transfer is a **need**.")
+    assert score_kb(question, "money_transfer is a need.")
+    assert not score_kb(question, r"money\_transfer is not a need.")
+    assert not score_kb(question, r"money\_transfer\_fee is a need.")
+    assert not score_kb(question, r"A need [money\_transfer].")
+
+
 def test_kb_content_and_sources():
     from eval.run_eval import kb_metrics, score_kb
 

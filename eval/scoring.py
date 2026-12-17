@@ -175,7 +175,7 @@ def score_kb(q: dict, answer: str) -> bool:
     """Require a match in every keyword group after removing bracketed references."""
     text = re.sub(r"\b50\s*/\s*30\s*/\s*20\b|\[[^\]]+\]", " ", answer.lower().replace("\u2019", "'"))
 
-    text = text.replace("**", "")
+    text = text.replace("**", "").replace(r"\_", "_")
 
     def matches(word):
         word = word.strip().lower()
