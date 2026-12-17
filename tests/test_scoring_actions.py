@@ -136,3 +136,24 @@ def test_negation_in_category_lists():
     assert score(q, "Groceries and money_transfer, no refunds.")
     assert score(dict(q, expected=[]), "No categories exceeded.")
     assert not score(dict(q, expected=[]), "Not groceries.")
+
+
+@pytest.mark.parametrize("kind", ["category", "category_set"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Groceries had no increase.",
+        "There was no increase in groceries.",
+        "I did not spend the most on groceries.",
+        "Groceries was never the highest.",
+    ],
+)
+def test_negated_category_claims(kind, answer):
+    expected = "groceries" if kind == "category" else ["groceries"]
+    assert not score(dict(answer_type=kind, expected=expected), answer)
+
+
+def test_other_is_a_whole_word():
+    q = dict(answer_type="category", expected="other")
+    assert score(q, "Other.")
+    assert not score(q, "Otherwise, I cannot answer.")

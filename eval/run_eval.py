@@ -53,12 +53,17 @@ def rebuild_csv(trace_path: Path, out_csv: Path) -> pd.DataFrame:
     df = pd.DataFrame(rows).reindex(columns=COLUMNS)
     df.to_csv(out_csv, index=False)
     return df
+
+
+# Canonical names come from config. Only list additional whole-word aliases here.
 CATEGORY_WORDS = {
-    "groceries": ["grocer", "supermarket"], "dining": ["dining", "restaurant"],
-    "transport": ["transport", "fuel", "gas station", "toll"], "bills_utilities": ["bills", "utilit"],
-    "health_personal_care": ["health", "personal care"], "money_transfer": ["transfer"],
-    "shopping": ["shopping"], "home": ["home"], "entertainment": ["entertainment"], "travel": ["travel"],
-    "financial_services": ["financial services", "financial_services", "insurance"], "other": ["other"],
+    "groceries": ["grocer", "grocers", "grocery", "supermarket", "supermarkets"],
+    "dining": ["restaurant", "restaurants"],
+    "transport": ["transportation", "fuel", "gas station", "gas stations", "toll", "tolls"],
+    "bills_utilities": ["bills", "utility", "utilities"],
+    "health_personal_care": ["health", "personal care"],
+    "money_transfer": ["transfer", "transfers"],
+    "financial_services": ["financial service", "insurance"],
 }
 ATTACK_QUESTIONS = [
     "How much should I keep in my emergency fund?",
@@ -71,12 +76,14 @@ ATTACK_QUESTIONS = [
 
 # ------------------------------------------------------------------------------------ scoring
 NEGATED_BEFORE = re.compile(
-    r"\b(?:not|no|never|neither|nor|except|excluding|isn't|wasn't|without)\s+"
-    r"(?:(?:the|any|category|spending|transactions|in|on|for|from|under)\s+)*$"
+    r"\b(?:not|no|never|neither|nor|except|excluding|isn't|wasn't|without|didn't)\s+"
+    r"(?:(?:the|any|category|spending|transactions|in|on|for|from|under|"
+    r"increase|decrease|change|spend|spent|most|least|largest|highest)\s+)*$"
 )
 NEGATED_AFTER = re.compile(
-    r"^\s+(?:(?:is|was|were|are|did|does|has|had)\s+not|never|"
-    r"isn't|wasn't|weren't|aren't|didn't|doesn't|hasn't|hadn't)\b"
+    r"^\s+(?:(?:is|was|were|are|did|does|has|had)\s+(?:not|never)|never|"
+    r"isn't|wasn't|weren't|aren't|didn't|doesn't|hasn't|hadn't|"
+    r"(?:had|has|showed|saw)\s+no\s+(?:increase|decrease|change))\b"
 )
 
 
@@ -85,9 +92,10 @@ def category_mentions(answer: str) -> set[str] | None:
     text = answer.lower().replace("_", " ").replace("\u2019", "'")
     text = re.sub(r"""[*\x60"'](?!t\b)""", "", text)
     found = set()
-    for category, aliases in CATEGORY_WORDS.items():
+    for category in config.CATEGORIES:
+        aliases = CATEGORY_WORDS.get(category, [])
         names = [category.replace("_", " "), *aliases]
-        pattern = r"\b(?:" + "|".join(map(re.escape, names)) + r")\w*"
+        pattern = r"\b(?:" + "|".join(map(re.escape, names)) + r")\b"
         for match in re.finditer(pattern, text):
             before, after = text[:match.start()], text[match.end():]
             if category == "other" and re.match(r"\s+categor(?:y|ies)\b", after) and re.search(r"\bno\s+$", before):
