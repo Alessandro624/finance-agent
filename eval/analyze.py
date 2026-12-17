@@ -34,6 +34,29 @@ def md(df: pd.DataFrame) -> str:
     return df.to_markdown() if hasattr(df, "to_markdown") else df.to_string()
 
 
+PAIR = ("no_harness", "harness")
+ALL_CONFIGS = ("no_harness", "vague", "no_verifier", "harness")
+COMPARISONS = {"harness_pair": PAIR, "harness": ALL_CONFIGS}
+
+
+def matched_runs(runs, configs):
+    """Match only the configurations being compared within each model."""
+    keys = ["model", "qid", "seed"]
+    rows = runs[runs["exp"].isin(configs)].dropna(subset=keys + ["correct"])
+    if rows.duplicated(keys + ["exp"]).any():
+        raise ValueError("Duplicate benchmark result for the same model, question, seed and configuration.")
+    present = rows.groupby(keys)["exp"].transform("nunique")
+    return rows[present == len(configs)]
+
+
+def comparison_table(runs, configs):
+    rows = matched_runs(runs, configs)
+    accuracy = rows.groupby(["model", "exp"])["correct"].mean().unstack()
+    table = accuracy.reindex(columns=list(configs))
+    table["n"] = rows[rows["exp"] == configs[0]].groupby("model").size()
+    return table
+
+
 def main():
     runs = load()
     runs["correct"] = runs["correct"].astype(bool)
@@ -48,12 +71,17 @@ def main():
         )
         out += ["## Numeric questions: accuracy per configuration", md(acc)]
 
-        # fair comparison harness vs no harness: only the questions the baseline can answer
-        keys = ["model", "qid", "seed"]
-        scoped = numeric.merge(numeric.loc[numeric["exp"] == "no_harness", keys].drop_duplicates(), on=keys)
+        for name, configs in COMPARISONS.items():
+            table = comparison_table(numeric, configs)
+            if table.empty:
+                continue
+            out += [f"## Matched accuracy ({len(configs)} configurations, n per configuration)", md(table.round(3))]
+            latex_table(table, RESULTS / "tables" / f"accuracy_{name}.tex",
+                        {**{c: "{:.3f}" for c in configs}, "n": "{:.0f}"})
+        scoped = matched_runs(numeric, PAIR)
         if not scoped.empty:
             fair = scoped.pivot_table(index="template", columns=["model", "exp"], values="correct", aggfunc="mean").round(2)
-            out += ["## Same questions, with and without harness (month-scoped templates)", md(fair)]
+            out += ["## Matched harness comparison by template", md(fair)]
 
         per_t = numeric[numeric["exp"] == "harness"].pivot_table(index="template", columns="model", values="correct", aggfunc="mean").round(2)
         out += ["## Full harness: accuracy per template", md(per_t)]
@@ -358,10 +386,13 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
         r = candidates
         acc = lambda e, sub=r: sub.loc[sub["exp"] == e, "correct"].astype(float).mean()  # noqa: E731
         m[f"{k}Harness"], m[f"{k}Vague"], m[f"{k}NoVerif"] = pct(acc("harness")), pct(acc("vague")), pct(acc("no_verifier"))
-        scoped = r[r["qid"].isin(r.loc[r["exp"] == "no_harness", "qid"])]
-        m[f"{k}NoTools"] = pct(acc("no_harness"))
+        scoped = matched_runs(r, PAIR)
+        m[f"{k}NoTools"] = pct(acc("no_harness", scoped))
         m[f"{k}HarnessScoped"] = pct(acc("harness", scoped))
-        m[f"{k}DropVague"] = "--" if pd.isna(acc("vague")) else f"{100 * (acc('harness') - acc('vague')):.0f}"
+        m[f"{k}MatchedRuns"] = str(len(scoped) // len(PAIR))
+        ablation = matched_runs(r, ("harness", "vague"))
+        drop = acc("harness", ablation) - acc("vague", ablation)
+        m[f"{k}DropVague"] = "--" if pd.isna(drop) else f"{100 * drop:.0f}"
         for e, name in [("harness", "H"), ("vague", "V"), ("no_verifier", "NV")]:
             s = r[r["exp"] == e]
             m[f"{k}Failed{name}"] = "--" if s.empty else f"{s['failed_calls'].mean():.2f}"
@@ -387,7 +418,8 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
         for t, name in [("top_category_3m", "TopCat"), ("avg_month_2018", "AvgYear")]:
             if t in pilot.index:
                 m[f"QPilot{name}Vone"], m[f"QPilot{name}Vtwo"] = pct(pilot.loc[t, "v1"]), pct(pilot.loc[t, "v2"])
-    nh = runs[runs["exp"] == "no_harness"]
+    nh = matched_runs(runs, PAIR)
+    nh = nh[nh["exp"] == "no_harness"]
     if "prompt_rows" in nh and len(nh):
         m["PromptRowsMedian"] = f"{nh['prompt_rows'].median():.0f}"
         m["ScopedQuestions"] = str(nh["qid"].nunique())
@@ -412,20 +444,22 @@ def charts(runs: pd.DataFrame):
         return
     plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.right": False})
     numeric = runs[runs["exp"].isin(["harness", "no_harness", "vague", "no_verifier"])]
-    scoped_ids = numeric.loc[numeric["exp"] == "no_harness", "qid"].unique()
-    if len(scoped_ids):
-        sub = numeric[numeric["qid"].isin(scoped_ids)]
-        acc = sub.groupby(["model", "exp"])["correct"].mean().unstack()
-        order = [c for c in ["no_harness", "vague", "no_verifier", "harness"] if c in acc.columns]
-        ax = acc[order].plot.bar(figsize=(7, 4), color=["#bbbbbb", "#9ecae1", "#6baed6", "#08519c"][: len(order)])
-        ax.set_ylabel("accuracy (month-scoped questions)")
+    colors = {"no_harness": "#bbbbbb", "vague": "#9ecae1", "no_verifier": "#6baed6", "harness": "#08519c"}
+    for name, order in COMPARISONS.items():
+        table = comparison_table(numeric, order)
+        if table.empty:
+            continue
+        counts = table.pop("n")
+        table.index = [f"{model} (n={counts[model]})" for model in table.index]
+        ax = table.plot.bar(figsize=(8, 4), color=[colors[c] for c in order])
+        ax.set_ylabel("accuracy (matched questions and seeds)")
         ax.set_ylim(0, 1)
         ax.set_xlabel("")
         names = {"no_harness": "no tools (data in prompt)", "vague": "vague tool descriptions", "no_verifier": "no numeric verifier", "harness": "full harness"}
         ax.legend([names[c] for c in order], title="", frameon=False, fontsize=9, loc="upper right")
         plt.xticks(rotation=0)
         plt.tight_layout()
-        plt.savefig(RESULTS / "accuracy_harness.png", dpi=160)
+        plt.savefig(RESULTS / f"accuracy_{name}.png", dpi=160)
         plt.close()
 
     retr = RESULTS / "retrieval.csv"
