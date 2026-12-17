@@ -90,15 +90,38 @@ NEGATED_AFTER = re.compile(
 )
 
 
+def category_pattern(category):
+    names = [category.replace("_", " "), *CATEGORY_WORDS.get(category, [])]
+    return r"\b(?:" + "|".join(map(re.escape, names)) + r")\b"
+
+
+def direction_matches(question, answer, category):
+    """Allow a category alone, but reject an explicit opposite trend."""
+    target = re.search(r"\blargest\s+(increase|decrease)\b", question, re.I)
+    if not target:
+        return True
+    if target[1].lower() == "increase":
+        opposite = r"(?:decrease[ds]?|decline[ds]?|drop(?:ped|s)?|fell|went down)"
+    else:
+        opposite = r"(?:increase[ds]?|rise[sn]?|rose|grew|went up)"
+    text = re.sub(r"""[*\x60"']""", "", answer.lower().replace("_", " "))
+    text = " ".join(text.split())
+    name = category_pattern(category)
+    forward = (rf"{name}(?: (?:net )?spending)?\s*(?:[:,\u2013\u2014-]\s*)?"
+               rf"(?:(?:had|saw|showed|recorded|experienced|was|the|a|an|largest|biggest)\s+)*"
+               rf"\b{opposite}\b")
+    reverse = (rf"\b{opposite}\b(?: in (?:net )?spending)?"
+               rf"(?:\s*:\s*|\s+(?:was in|was|in|for|on)\s+){name}")
+    return not re.search(forward, text) and not re.search(reverse, text)
+
+
 def category_mentions(answer: str) -> set[str] | None:
     """Return categories in a short answer, or None for a negated category claim."""
     text = answer.lower().replace("_", " ").replace("\u2019", "'")
     text = re.sub(r"""[*\x60"'](?!t\b)""", "", text)
     found = set()
     for category in config.CATEGORIES:
-        aliases = CATEGORY_WORDS.get(category, [])
-        names = [category.replace("_", " "), *aliases]
-        pattern = r"\b(?:" + "|".join(map(re.escape, names)) + r")\b"
+        pattern = category_pattern(category)
         for match in re.finditer(pattern, text):
             before, after = text[:match.start()], text[match.end():]
             if category == "other" and re.match(r"\s+categor(?:y|ies)\b", after) and re.search(r"\bno\s+$", before):
@@ -170,7 +193,11 @@ def score(q: dict, answer: str) -> bool:
         expected = {exp} if kind == "category" else set(exp)
         if not expected:
             return answer.strip().lower().rstrip(".") in {"none", "no categories", "no categories exceeded"}
-        return category_mentions(answer) == expected
+        if category_mentions(answer) != expected:
+            return False
+        if kind == "category" and q.get("template") == "spending_insights":
+            return direction_matches(q.get("question", ""), answer, exp)
+        return True
     raise ValueError(kind)
 
 
@@ -194,10 +221,23 @@ def score_kb(q: dict, answer: str) -> bool:
 
 
 def kb_metrics(answer, passages, searched):
-    citations = {s.strip().casefold() for s in re.findall(r"\[([^\]]+)\]", answer)}
-    sources = {p["source"].strip().casefold() for p in passages}
+    def normalize(text):
+        return " ".join(text.casefold().split())
+
+    sources = {normalize(p["source"]) for p in passages}
     sources |= {s.partition(" > ")[0] for s in sources}
-    return {"kb_searched": searched, "kb_cited": bool(citations & sources)}
+    sources.discard("")
+    text = normalize(answer).replace("\x60", "").replace("**", "")
+    citations = {s.strip() for s in re.findall(r"\[([^\]]+)\]", text)}
+    plain = re.sub(r"\[[^\]]*\]", " ", text)
+
+    def mentioned(source):
+        # A wrong section must not match just the document prefix.
+        end = r"(?=$|[.,;:!?)](?:\s|$))" if " > " in source else r"(?![\w/-]|\.\w|\s*>)"
+        return re.search(r"(?<![\w./-])" + re.escape(source) + end, plain)
+
+    cited = bool(citations & sources) or any(mentioned(s) for s in sources)
+    return {"kb_searched": searched, "kb_cited": cited}
 
 
 def error_category(turn, q: dict, correct: bool) -> str:

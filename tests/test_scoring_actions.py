@@ -236,3 +236,48 @@ def test_negated_amount(answer):
 def test_numbers_outside_the_claim():
     assert score(dict(answer_type="integer", expected=20), "20 purchases on 2019-10-12 at 08:20.")
     assert score(dict(answer_type="number", expected=100), "You spent $100. No refunds.")
+
+
+@pytest.mark.parametrize(
+    "direction, answer, expected",
+    [
+        ("increase", "Groceries", True),
+        ("increase", "Groceries increased", True),
+        ("increase", "Groceries decreased", False),
+        ("increase", "Supermarket spending went down", False),
+        ("increase", "The largest decline in net spending was in groceries", False),
+        ("decrease", "Groceries had the largest increase", False),
+        ("decrease", "Groceries fell", True),
+    ],
+)
+def test_spending_direction(direction, answer, expected):
+    q = dict(template="spending_insights", answer_type="category", expected="groceries", question=f"Which category had the largest {direction}?")
+    assert score(q, answer) == expected
+    assert score(dict(q, template="top_category"), answer)
+
+
+def test_direction_with_canonical_name():
+    q = dict(template="spending_insights", answer_type="category", expected="money_transfer", question="Which category had the largest increase?")
+    assert not score(q, "**Money_transfer**: dropped")
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ("Source: emergency_fund.md > What it is.", True),
+        ("[Emergency_Fund.md > What   it is]", True),
+        ("**emergency_fund.md**", True),
+        ("\x60emergency_fund.md > What it is\x60", True),
+        ("emergency_fund.md > Wrong section", False),
+        ("[emergency_fund.md > Wrong section]", False),
+        ("emergency_fund.md > What it is about", False),
+        ("other_emergency_fund.md", False),
+        ("emergency_fund.md.bak", False),
+        ("other.md", False),
+    ],
+)
+def test_retrieved_citation(answer, expected):
+    from eval.run_eval import kb_metrics
+
+    docs = [{"source": "emergency_fund.md > What it is"}]
+    assert kb_metrics(answer, docs, True)["kb_cited"] == expected
