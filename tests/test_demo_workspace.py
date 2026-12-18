@@ -1,12 +1,13 @@
 """Integration test for the optional Streamlit UI using an isolated account database."""
 
-from pathlib import Path
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
+
 from src import config, memory
 from src.store import db
 
@@ -14,7 +15,9 @@ from src.store import db
 def test_workspace_actions(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_DIR", tmp_path / "db")
     monkeypatch.setattr(memory, "MEMORY_DIR", tmp_path / "memory")
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=45).run()
+    app = AppTest.from_file(
+        str(Path(__file__).resolve().parents[1] / "dashboard.py"), default_timeout=45
+    ).run()
 
     def widget(elements, label):
         return next(e for e in elements if e.label == label)
@@ -47,7 +50,12 @@ def test_workspace_actions(tmp_path, monkeypatch):
     widget(app.number_input, "Amount (USD)").set_value(7.25)
     click("Confirm transaction")
     with closing(db.connect(user)) as conn:
-        assert conn.execute("SELECT amount_cents FROM transactions WHERE description=?", ("UI test refund",)).fetchone()[0] == -725
+        assert (
+            conn.execute(
+                "SELECT amount_cents FROM transactions WHERE description=?", ("UI test refund",)
+            ).fetchone()[0]
+            == -725
+        )
 
     widget(app.text_input, "Goal name").set_value("Travel").run()
     click("Confirm new goal")

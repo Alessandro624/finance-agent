@@ -2,14 +2,21 @@
 
 import os
 from threading import Lock
-import streamlit as st
-from src.llm import LLM, OllamaLLM
 
-UNSLOTH_ID = "unsloth/gemma-4-E4B-it"
+import streamlit as st
+
+from src.llm import LLM, OllamaLLM
+from src.model_ids import MODELS
+
+UNSLOTH_ID = MODELS["unsloth"]["gemma"]
 
 
 def model_options():
-    return [UNSLOTH_ID] if os.environ.get("FINANCE_DEMO_BACKEND") == "unsloth" else ["qwen2.5:3b", "gemma4:e4b"]
+    if os.environ.get("FINANCE_DEMO_BACKEND") == "unsloth":
+        # Load one checkpoint per dashboard process to keep GPU memory bounded.
+        selected = os.getenv("FINANCE_DEMO_MODEL")
+        return [selected if selected in MODELS["unsloth"].values() else UNSLOTH_ID]
+    return [MODELS["ollama"]["qwen"], MODELS["ollama"]["gemma"]]
 
 
 class SharedModel:
@@ -23,9 +30,11 @@ class SharedModel:
 
 
 @st.cache_resource(show_spinner="Loading the notebook model")
-def gpu_model():
-    return SharedModel(LLM(UNSLOTH_ID, max_seq_length=8192))
+def gpu_model(model_id):
+    return SharedModel(LLM(model_id, max_seq_length=8192))
 
 
 def get_model(model_id):
-    return gpu_model() if model_id == UNSLOTH_ID else OllamaLLM(model_id, host=os.environ.get("FINANCE_OLLAMA_URL", "http://127.0.0.1:11434"))
+    if model_id in MODELS["unsloth"].values():
+        return gpu_model(model_id)
+    return OllamaLLM(model_id, host=os.environ.get("FINANCE_OLLAMA_URL", "http://127.0.0.1:11434"))

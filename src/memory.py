@@ -3,13 +3,14 @@
 The agent saves preferences and decisions with the `remember` tool; the notes are injected in the
 system prompt of the next session. Short-term memory (the conversation) dies with the session.
 """
+
 from datetime import datetime
 from pathlib import Path
 
 from src import config
 
 MEMORY_DIR = config.ROOT / "memory"
-MAX_NOTES = 30          # keep the prompt small: only the most recent notes are loaded
+MAX_NOTES = 30  # keep the prompt small: only the most recent notes are loaded
 
 
 def path_for(user: int | str, memory_dir: Path | None = None) -> Path:

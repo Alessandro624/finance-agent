@@ -1,14 +1,16 @@
 """Standalone local voice demo."""
 
 import streamlit as st
+
 from src import config
+from src.agent import open_user
 from src.demo_model import model_options
 from src.voice import voice_panel
 
-from src.agent import open_user
 
-
-@st.cache_resource(scope="session", max_entries=1, on_release=lambda client: client.close(), show_spinner=False)
+@st.cache_resource(
+    scope="session", max_entries=1, on_release=lambda client: client.close(), show_spinner=False
+)
 def session_client(account):
     return open_user(account, ingest=False)
 

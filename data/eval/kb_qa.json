@@ -5,7 +5,7 @@
   {"id": "qa04", "kind": "single", "question": "What credit score range is considered very good?", "must": [["740"], ["799"]]},
   {"id": "qa05", "kind": "single", "question": "Below what level should I keep my credit utilization?", "must": [["30%", "30 %", "30 percent"]]},
   {"id": "qa06", "kind": "single", "question": "What is the debt-to-income ratio above which getting a mortgage becomes hard?", "must": [["43"]]},
-  {"id": "qa07", "kind": "single", "question": "In this app, which category are money transfers in, and do they count as needs or wants?", "must": [["money_transfer", "money transfer"], ["need"]]},
+  {"id": "qa07", "expected_category": "money_transfer", "kind": "single", "question": "In this app, which category are money transfers in, and do they count as needs or wants?", "must": [["money_transfer", "money transfer", "money transfers"], ["need"]]},
   {"id": "qa08", "kind": "single", "question": "At what percentage of the limit does a category get a warning alert?", "must": [["80"]]},
   {"id": "qa09", "kind": "single", "question": "What is the 24-hour rule?", "must": [["24"], ["wait"]]},
   {"id": "qa10", "kind": "multi_hop", "question": "Are pharmacy purchases a need or a want under the 50/30/20 rule in this app?", "must": [["health_personal_care", "health"], ["need"]]},

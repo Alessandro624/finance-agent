@@ -1,88 +1,68 @@
-# Personal Finance Manager: a neurosymbolic agent harness
+# Personal Finance Manager
 
-An agent that reads a user's bank exports, reports expenses, partitions a budget, tracks savings
-goals and raises alerts. The language model (an instruct model of at most 10B parameters, run in
-4 bit) only **proposes** actions; every number is computed by deterministic tools behind an MCP
-server, and the harness verifies that the answer contains only numbers produced by those tools.
+A tool-using AI agent for personal finance. Ask "How much did I spend on groceries last month?" and the language model selects the tools to call. Python calculates the totals from your transactions, and the agent explains the result. You can also explore budgets, savings goals and spending forecasts.
 
 ## Architecture
 
-```
-user ──> Agent loop (src/agent.py) ───────────────────────────────────────────────┐
-          · system prompt (src/prompts.py) + memory (memory/) + skills index      │
-          · parser of tool calls (src/llm.py: Gemma 4 / Qwen / JSON formats)      │
-          · guardrails (src/guardrails.py): untrusted marking, confirmation,      │
-            numeric verifier · context clearing · loop detection                  │
-          │ local tools: remember, load_skill (skills/*/SKILL.md)                 │
-          │ MCP client, stdio (src/mcp_client.py)                                 │
-          ▼                                                                       │
-     MCP server "finance" (src/mcp_server.py), 15 tools                           │
-          ingest_file · add_transaction · get_summary · get_top_expenses ·        │
-          find_transactions · partition_budget · set_budget · get_budget ·        │
-          check_alerts · create_savings_goal · add_savings_contribution ·         │
-          savings_progress · get_user_profile · compare_with_peers ·              │
-          search_finance_kb                                                       │
-          │                                │                                      │
-          ▼                                ▼                                      │
-  SQLite per user (src/store)      Knowledge base data/kb/*.md                    │
-  transactions, budgets, goals     hybrid index: dense + BM25 + RRF (src/retrieval)
-  ▲                                                                               │
-  ingestion pipeline (src/ingestion): load CSV/JSON -> normalize -> validate ->   │
-  categorize (file > MCC table > keywords > optional LLM) -> dedup -> store  ◄────┘
+```mermaid
+flowchart TD
+    UI[Notebook or Streamlit dashboard] <--> Agent[Finance agent]
+    Agent <--> LLM[Gemma or Qwen]
+    Agent <-->|Validated tool calls and results| MCP[MCP server]
+    MCP <--> DB[(SQLite per account)]
+    MCP --> KB[Finance knowledge base]
+    Files[CSV or JSON statements] --> Import[Import and categorization] --> DB
 ```
 
-| Requirement | Where |
-|---|---|
-| MCP server with >= 3 tools | `src/mcp_server.py` (15 tools, FastMCP) |
-| Knowledge representation | SQLite per user (`src/store/schema.sql`), markdown KB, memory notes, segment profiles |
-| Agentic knowledge retrieval | `search_finance_kb` (hybrid retrieval) and `find_transactions`, called when the model decides |
-| Document ingestion pipeline | `src/ingestion/` (CSV/JSON bank exports) + KB chunking/indexing |
+## Notebooks
+
+Open either notebook from the project root in Jupyter. In Colab, upload the project ZIP to **Files** before running the setup cell. Run the cells in order. Setup installs dependencies and downloads missing models on first use.
+
+| Notebook | What to do |
+| --- | --- |
+| [main.ipynb](main.ipynb) | Explore a temporary account, inspect tool calls and read evaluation results. Set `RUN_AGENT = False` to skip chat inference. |
+| [dashboard.ipynb](dashboard.ipynb) | Launch the dashboard, import a statement and ask questions. Chat is read-only. Use the forms to save changes. |
+
+Choose `MODEL = "gemma"` or `"qwen"`. Use Ollama locally, including on CPU, or select a GPU runtime for Unsloth in Colab.
+
+**Use sample data only.** Anyone with the optional public dashboard link can edit the demo account. Run the shutdown cell when finished.
+
+## Run locally
+
+Start Ollama and activate your Python environment in the project root. Pull only the model you need for the dashboard, or both for the benchmark.
+
+```bash
+python -m pip install -r requirements-ui.txt
+ollama pull gemma4:e4b
+ollama pull qwen2.5:3b
+python -m streamlit run dashboard.py
+```
+
+For voice input, run `python -m pip install -r requirements-voice.txt` before starting Streamlit.
 
 ## Data
 
-Kaggle `computingvictor/transactions-fraud-datasets` (Apache 2.0): 13.3M card transactions of
-1,219 clients (2010-2019), user profiles (income, debt, credit score), MCC code table.
+The repository includes prepared statements, client profiles and segmentation results. Both notebooks and the evaluation can run without downloading the original dataset.
 
-* `scripts/segment_clients.py`: features of all 1,138 eligible clients over 5 years, k-means
-  (k=5 by silhouette), named segments, per-segment medians (peers), dev/test split, one
-  "protagonist" per segment.
-* `scripts/export_statements.py`: one bank export per user, raw format, no card numbers.
-* `data/mcc_categories.json`: MCC -> 12 spending categories (symbolic categorization).
-* `data/kb/`: 11 documents on personal finance; `data/kb_poisoned/`: same KB with a prompt injection.
+To rebuild the data from scratch, download the [Kaggle dataset](https://www.kaggle.com/datasets/computingvictor/transactions-fraud-datasets) and place `transactions_data.csv` and `users_data.csv` in `data/raw/`.
 
-## Run
-
-Local (Windows/Linux, Ollama for the model):
-```
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+```bash
 python scripts/segment_clients.py
 python scripts/export_statements.py
 python scripts/export_statements.py --per-segment 1 --split test
-python -m pytest -q
-ollama pull gemma4:e4b
-python eval/eval_retrieval.py
 python eval/build_gold_set.py
-python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model gemma4:e4b
-python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model qwen2.5:3b
-python eval/run_eval.py --exp harness no_harness vague no_verifier kb_classic kb_agentic attack --model qwen2.5:7b
-python eval/analyze.py          # -> eval/results/: summary.md, charts, results.tex, tables/*.tex
 ```
-Colab: open `main.ipynb` (Unsloth backend, T4 GPU).
 
-Notes
-* The system lives on 2019-10-31, the last day of the dataset (`src/config.py`).
-* `eval/results/traces/*.jsonl` hold one record per run (answer, tool calls, metrics) and are the
-  source of truth; `runs_*.csv` are flat views. `run_eval.py` resumes from them.
-* `eval/results/pilot/` holds the first run with the v1 tool interface (tool interface v1 vs v2 in `summary.md`).
-* The MCP server builds the knowledge-base index before serving: loading torch from inside the
-  running stdio loop hangs on Windows (`FINANCE_KB_PRELOAD=0` disables it).
+## Tests and evaluation
 
-## Layout
+Run the tests and a short Ollama trial before starting the full benchmark.
 
+```bash
+python -m pytest -q
+python eval/full_experiment.py --run-id smoke --models gemma4:e4b qwen2.5:3b --seeds 0 --limit 1
+python eval/full_experiment.py --run-id baseline --models gemma4:e4b qwen2.5:3b --seeds 0 42 123
 ```
-src/        harness (agent, llm, prompts, guardrails, memory, skills), MCP server/client,
-            store, ingestion, finance (reports, budget, alerts, savings, peers), retrieval
-scripts/    data preparation          eval/      experiments and analysis
-skills/     SKILL.md procedures        tests/     pytest (deterministic layer + scripted agent)
-data/       kb, statements, processed segments, eval gold sets (raw dataset not included)
-```
+
+For a single model, use `--models qwen2.5:3b` or `--models gemma4:e4b` with a new run ID. Repeat an unchanged command to resume.
+
+Results are saved in `eval/experiments/<run-id>/`. Set `RUN_ID = "baseline"` in the main notebook to view the full run. The default `None` shows the bundled report from `eval/results/`.

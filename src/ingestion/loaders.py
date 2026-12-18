@@ -1,5 +1,6 @@
 """Step 1 of the ingestion pipeline: read a CSV / JSON bank export and map its columns
 onto the common schema, whatever the bank calls them."""
+
 import csv
 import json
 from pathlib import Path
@@ -28,6 +29,7 @@ class IngestionError(ValueError):
 
 
 def read_file(path: str | Path) -> pd.DataFrame:
+    """Read CSV or JSON into a table before validating individual transactions."""
     path = Path(path)
     if not path.exists():
         raise IngestionError(f"File '{path}' not found. Check the path or list the files in data/statements.")
@@ -38,7 +40,7 @@ def read_file(path: str | Path) -> pd.DataFrame:
         df = pd.read_csv(path, sep=sep, dtype=str, encoding="utf-8-sig")
     elif suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):            # {"transactions": [...]} or similar wrapper
+        if isinstance(data, dict):  # {"transactions": [...]} or similar wrapper
             data = next((v for v in data.values() if isinstance(v, list)), None)
         if not isinstance(data, list):
             raise IngestionError("JSON must be a list of transactions or an object containing one.")
@@ -49,6 +51,7 @@ def read_file(path: str | Path) -> pd.DataFrame:
 
 
 def map_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Resolve bank-specific column aliases. Date and amount are required."""
     lower = {c.lower().strip(): c for c in df.columns}
     out = pd.DataFrame(index=df.index)
     for field, aliases in COLUMN_ALIASES.items():
@@ -56,6 +59,8 @@ def map_columns(df: pd.DataFrame) -> pd.DataFrame:
         out[field] = df[src] if src is not None else None
     missing = [f for f in REQUIRED if out[f].isna().all()]
     if missing:
-        raise IngestionError(f"Missing required column(s) {missing}. Found columns: {list(df.columns)}. "
-                             f"Accepted names: { {f: COLUMN_ALIASES[f] for f in missing} }")
+        raise IngestionError(
+            f"Missing required column(s) {missing}. Found columns: {list(df.columns)}. "
+            f"Accepted names: { {f: COLUMN_ALIASES[f] for f in missing} }"
+        )
     return out.replace({"nan": None, "None": None, "": None})

@@ -11,22 +11,26 @@ One server instance serves one user, chosen with environment variables:
 Run standalone (stdio transport):
     FINANCE_USER=1971 python -m src.mcp_server
 """
+
 import functools
 import os
 import sqlite3
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import Field
 
 from src import config
-from src.finance import alerts, budget, peers, reports, savings
+from src.finance import alerts, budget, forecast, insights, peers, reports, savings, simulation
 from src.finance.periods import PeriodError
 from src.ingestion import pipeline
 from src.ingestion.loaders import IngestionError
 from src.store import db
 
-Category = Literal[tuple(config.CATEGORIES)]          # constrains the model to valid categories
+Category = Literal[tuple(config.CATEGORIES)]  # constrains the model to valid categories
+MonthCount = Annotated[int, Field(strict=True, ge=1)]
+ReductionPercent = Annotated[float, Field(strict=True, ge=0, le=100)]
 GroupBy = Literal["category", "month", "week", "day", "weekday"]
 Strategy = Literal["50/30/20", "historical", "peers"]
 
@@ -46,12 +50,14 @@ def conn() -> sqlite3.Connection:
 
 def safe(fn):
     """Turn expected failures into an error message the model can act on (instead of a crash)."""
+
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
         except (ValueError, PeriodError, IngestionError, KeyError) as e:
             return {"error": str(e)}
+
     return wrapper
 
 
@@ -61,6 +67,7 @@ def tool(fn):
 
 # ---------------------------------------------------------------- ingestion
 
+
 @tool
 def ingest_file(filename: str) -> dict:
     """Import a bank export (CSV or JSON) into the user's records. Cleans amounts and dates, drops
@@ -69,10 +76,9 @@ def ingest_file(filename: str) -> dict:
     Args:
         filename: name of a file in the statements folder, e.g. "user_1971.csv"
     """
-    path = (config.STATEMENTS / Path(filename).name).resolve()      # only the statements folder
-    if not path.exists():
-        available = sorted(p.name for p in config.STATEMENTS.glob("*") if p.suffix in {".csv", ".json"})
-        return {"error": f"File '{filename}' not found. Available files: {available}"}
+    from src.ingestion.access import owned_statement
+
+    path = owned_statement(config.STATEMENTS, os.environ.get("FINANCE_USER", ""), filename)
     return pipeline.ingest_file(conn(), path)
 
 
@@ -91,9 +97,14 @@ def add_transaction(date: str, amount: float, description: str, category: Catego
 
 # ---------------------------------------------------------------- reporting
 
+
 @tool
-def get_summary(start: str | None = None, end: str | None = None, group_by: GroupBy | None = "category",
-                category: Category | None = None) -> dict:
+def get_summary(
+    start: str | None = None,
+    end: str | None = None,
+    group_by: GroupBy | None = "category",
+    category: Category | None = None,
+) -> dict:
     """Spending totals of a period: spent (purchases), refunds (money received back), net
     (spent - refunds), number and average of purchases, optionally broken down by category,
     month, week, day or weekday (with % share). Use group_by='category' to find which
@@ -101,8 +112,8 @@ def get_summary(start: str | None = None, end: str | None = None, group_by: Grou
     spending per month (avg_net_per_month).
 
     Args:
-        start: first day, YYYY-MM-DD (default: first day of the month of `end`)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: first day of the month of `end`)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         group_by: breakdown dimension, or null for the totals only
         category: restrict to one category
     """
@@ -110,13 +121,70 @@ def get_summary(start: str | None = None, end: str | None = None, group_by: Grou
 
 
 @tool
-def get_top_expenses(start: str | None = None, end: str | None = None, n: int = 5,
-                     category: Category | None = None) -> list[dict]:
+def compare_months(month_a: str, month_b: str) -> dict:
+    """Compare net spending (purchases minus refunds) in two calendar months.
+    Returns higher_month, both totals, absolute difference and whether they are equal.
+
+    Args:
+        month_a: first calendar month, YYYY-MM
+        month_b: second calendar month, YYYY-MM
+    """
+    return reports.compare_months(conn(), month_a, month_b)
+
+
+@tool
+def get_spending_insights(month_a: str, month_b: str) -> dict:
+    """Compare net spending by category between two months. Returns signed changes
+    (B minus A) and the largest increases and decreases in USD, including ties.
+    Use compare_months for a simple comparison of monthly totals.
+
+    Args:
+        month_a: baseline month, YYYY-MM
+        month_b: month to compare against the baseline, YYYY-MM, different from month_a
+    """
+    return insights.get_spending_insights(conn(), month_a, month_b)
+
+
+@tool
+def forecast_spending(
+    history_months: MonthCount = 3, months_ahead: MonthCount = 1, category: Category | None = None
+) -> dict:
+    """Estimate future net spending from the average of recent complete months.
+    Returns a constant monthly estimate and the total for the period starting next month.
+
+    Args:
+        history_months: number of complete months to average (default 3)
+        months_ahead: number of future months to forecast (default 1)
+        category: spending category, omit for all categories combined
+    """
+    return forecast.forecast_spending(conn(), history_months, months_ahead, category)
+
+
+@tool
+def simulate_spending(
+    month: str, category: Category, reduction_pct: ReductionPercent, months: MonthCount = 1
+) -> dict:
+    """Simulate a percentage cut in one category's net spending after refunds.
+    Returns simulated spending, monthly savings and total savings. No budget or records change.
+
+    Args:
+        month: reference month for the original spending, YYYY-MM
+        category: spending category to reduce
+        reduction_pct: percentage to cut from 0 to 100, e.g. 20 for 20%
+        months: number of months to repeat the same scenario (default 1)
+    """
+    return simulation.simulate_spending(conn(), month, category, reduction_pct, months)
+
+
+@tool
+def get_top_expenses(
+    start: str | None = None, end: str | None = None, n: int = 5, category: Category | None = None
+) -> list[dict]:
     """The n largest single purchases of a period (not category totals: use get_summary for those).
 
     Args:
-        start: first day, YYYY-MM-DD (default: first day of the month of `end`)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: first day of the month of `end`)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         n: how many purchases to return (max 20)
         category: restrict to one category
     """
@@ -124,15 +192,22 @@ def get_top_expenses(start: str | None = None, end: str | None = None, n: int = 
 
 
 @tool
-def find_transactions(start: str | None = None, end: str | None = None, category: Category | None = None,
-                      text: str | None = None, city: str | None = None, min_amount: float | None = None,
-                      max_amount: float | None = None, limit: int = 10) -> dict:
+def find_transactions(
+    start: str | None = None,
+    end: str | None = None,
+    category: Category | None = None,
+    text: str | None = None,
+    city: str | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    limit: int = 10,
+) -> dict:
     """Search single transactions by period, category, description text, city or amount range.
     Returns how many match and the most recent ones. Use get_summary for totals, not this tool.
 
     Args:
-        start: first day, YYYY-MM-DD (default: all history, or the month of `end` if only end is given)
-        end: last day, YYYY-MM-DD (default: today)
+        start: first day, YYYY-MM-DD, YYYY-MM or YYYY (default: all history, or the month of `end` if only end is given)
+        end: last day, YYYY-MM-DD, YYYY-MM or YYYY (default: today)
         category: spending category (refunds are not a category: get_summary reports them)
         text: substring of the description; 'a|b' matches either
         city: substring of the merchant city
@@ -145,9 +220,11 @@ def find_transactions(start: str | None = None, end: str | None = None, category
 
 # ---------------------------------------------------------------- budget & alerts
 
+
 @tool
-def partition_budget(strategy: Strategy = "50/30/20", income: float | None = None,
-                     savings_rate: float = 0.20) -> dict:
+def partition_budget(
+    strategy: Strategy = "50/30/20", income: float | None = None, savings_rate: float = 0.20
+) -> dict:
     """PROPOSE monthly spending limits per category (nothing is saved). Strategies:
     "50/30/20" = 50% needs, 30% wants, 20% savings, split following the user's habits;
     "historical" = the average of the last 6 months; "peers" = the spending mix of similar users.
@@ -162,7 +239,8 @@ def partition_budget(strategy: Strategy = "50/30/20", income: float | None = Non
 
 @tool
 def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -> dict:
-    """SAVE the monthly limits of a month, replacing the existing ones. Ask the user to confirm first.
+    """Save custom monthly limits supplied by the user. Replaces all previous limits.
+    For a standard strategy use set_strategy_budget instead. Requires confirmation.
 
     Args:
         month: YYYY-MM
@@ -170,6 +248,27 @@ def set_budget(month: str, limits: dict[str, float], strategy: str = "custom") -
         strategy: label of where the limits come from, e.g. "50/30/20"
     """
     return budget.set_budget(conn(), month, limits, strategy)
+
+
+@tool
+def set_strategy_budget(month: str, strategy: Strategy = "50/30/20") -> dict:
+    """Calculate and save all category limits for a strategy in one operation.
+    Use this when the user asks to apply a strategy to a month. Requires confirmation.
+    For a preview only, use partition_budget.
+
+    Args:
+        month: YYYY-MM
+        strategy: budget strategy to apply"""
+    plan = budget.partition_budget(conn(), strategy)
+    return budget.set_budget(
+        conn(), month, {a["category"]: a["limit"] for a in plan["allocations"]}, strategy
+    )
+
+
+@tool
+def preview_savings_goal(target: float, deadline: str, already_saved: float = 0.0) -> dict:
+    """Calculate the required monthly savings without creating or changing a goal."""
+    return savings.preview_goal(target, deadline, already_saved)
 
 
 @tool
@@ -194,6 +293,7 @@ def check_alerts(month: str | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- savings
+
 
 @tool
 def create_savings_goal(name: str, target: float, deadline: str, already_saved: float = 0.0) -> dict:
@@ -241,8 +341,12 @@ def kb():
     global _kb
     if _kb is None:
         from src.retrieval.index import KBIndex
-        _kb = KBIndex(Path(os.environ.get("FINANCE_KB_DIR", config.DATA / "kb")), strategy="heading",
-                      retriever=os.environ.get("FINANCE_KB_RETRIEVER", "hybrid"))
+
+        _kb = KBIndex(
+            Path(os.environ.get("FINANCE_KB_DIR", config.DATA / "kb")),
+            strategy="heading",
+            retriever=os.environ.get("FINANCE_KB_RETRIEVER", "hybrid"),
+        )
     return _kb
 
 
@@ -261,14 +365,20 @@ def search_finance_kb(query: str, k: int = 3) -> dict:
 
 # ---------------------------------------------------------------- profile & peers
 
+
 @tool
 def get_user_profile() -> dict:
     """The user's profile: monthly income, total debt, credit score, age and spending segment."""
     p = db.get_profile(conn())
-    return {"monthly_income": db.dollars(int(p.get("income_month_cents", 0))),
-            "total_debt": db.dollars(int(p.get("total_debt_cents", 0))),
-            "credit_score": p.get("credit_score"), "age": p.get("age"),
-            "segment": p.get("segment_name"), "today": str(config.TODAY), "currency": config.CURRENCY}
+    return {
+        "monthly_income": db.dollars(int(p.get("income_month_cents", 0))),
+        "total_debt": db.dollars(int(p.get("total_debt_cents", 0))),
+        "credit_score": p.get("credit_score"),
+        "age": p.get("age"),
+        "segment": p.get("segment_name"),
+        "today": str(config.TODAY),
+        "currency": config.CURRENCY,
+    }
 
 
 @tool
@@ -287,4 +397,4 @@ if __name__ == "__main__":
     # running stdio loop hangs on Windows. Skipped when FINANCE_KB_PRELOAD=0.
     if os.environ.get("FINANCE_KB_PRELOAD", "1") != "0":
         kb().search("warm up", 1)
-    mcp.run()          # stdio transport
+    mcp.run()  # stdio transport

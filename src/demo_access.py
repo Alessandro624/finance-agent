@@ -12,9 +12,14 @@ def budget_rows(conn, month):
 class ReadOnlyMCP:
     allowed = {
         "get_summary",
+        "compare_months",
+        "get_spending_insights",
+        "forecast_spending",
+        "simulate_spending",
         "get_top_expenses",
         "find_transactions",
         "partition_budget",
+        "preview_savings_goal",
         "get_budget",
         "check_alerts",
         "savings_progress",
@@ -36,9 +41,18 @@ class ReadOnlyMCP:
 
 
 def budget_request(text):
+    """Route explicit edits to review while keeping questions and hypothetical changes in chat."""
     import re
 
-    return re.search(r"\bbudgets?\b", text, re.I) and re.search(r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I)
+    text = " ".join(text.lower().replace("\u2019", "'").split())
+    if re.search(r"\b(?:not|don't|never|how much|how many|what|when|why|which|show me|did i|did we)\b", text):
+        return False
+    if re.search(r"\b(?:simulate|simulation|change if|how would|how could|how will)\b", text):
+        return False
+
+    return re.search(r"\bbudgets?\b", text, re.I) and re.search(
+        r"\b(?:set|new|change|update|replace|create|plan|prepare|allocate|save)\b", text, re.I
+    )
 
 
 def budget_defaults(text, selected):
@@ -47,7 +61,7 @@ def budget_defaults(text, selected):
     from decimal import Decimal
 
     months = "january february march april may june july august september october november december".split()
-    iso = re.search(r"\b((?:19|20)\d\d)-(0[1-9]|1[0-2])\b", text)
+    iso = re.search(r"\b((?:19|20)\d\d)-(\d{1,2})\b", text)
     named = re.search(r"\b(" + "|".join(months) + r")\s+((?:19|20)\d\d)\b", text.lower())
 
     if iso:
@@ -67,10 +81,16 @@ def split_limits(total, categories):
     return {c: (share + (i < extra)) / 100 for i, c in enumerate(categories)}
 
 
-def save_reviewed(conn, month, total, limits, previous):
+def save_reviewed(conn, month, total, limits, previous, strategy="custom"):
+    """Check totals and detect changes since the draft was opened before saving."""
     from src.store.db import cents
 
-    if total <= 0 or not limits or any(v < 0 for v in limits.values()) or sum(map(cents, limits.values())) != cents(total):
+    if (
+        total <= 0
+        or not limits
+        or any(v < 0 for v in limits.values())
+        or sum(map(cents, limits.values())) != cents(total)
+    ):
         raise ValueError("Category limits must add up to the monthly spending limit.")
 
     with conn:
@@ -78,4 +98,8 @@ def save_reviewed(conn, month, total, limits, previous):
 
         if budget.get_budget(conn, month) != previous:
             raise ValueError("The saved budget changed. Cancel and prepare a fresh draft.")
-        return budget.set_budget(conn, month, limits, strategy="custom")
+        if strategy != "custom":
+            plan = budget.partition_budget(conn, strategy)
+            if limits != {a["category"]: a["limit"] for a in plan["allocations"]}:
+                raise ValueError("The allocation changed. Cancel and preview the strategy again.")
+        return budget.set_budget(conn, month, limits, strategy=strategy)
