@@ -2,120 +2,128 @@
 
 |                               |   accuracy |   runs |   llm_calls |   tool_calls |   latency_s |
 |:------------------------------|-----------:|-------:|------------:|-------------:|------------:|
-| ('gemma4:e4b', 'harness')     |      0.873 |     55 |       2.255 |        1.273 |       6.604 |
-| ('gemma4:e4b', 'no_harness')  |      0.32  |     25 |       1     |        0     |       3.056 |
-| ('gemma4:e4b', 'no_verifier') |      0.927 |     55 |       2.182 |        1.255 |       6.253 |
-| ('gemma4:e4b', 'vague')       |      0.582 |     55 |       2.345 |        1.491 |       6.689 |
-| ('qwen2.5:3b', 'harness')     |      0.673 |     55 |       2.145 |        1.218 |       7.787 |
-| ('qwen2.5:3b', 'no_harness')  |      0.2   |     25 |       1     |        0     |       4.028 |
-| ('qwen2.5:3b', 'no_verifier') |      0.636 |     55 |       2.036 |        1.109 |       7.127 |
-| ('qwen2.5:3b', 'vague')       |      0.564 |     55 |       2.127 |        1.073 |       7.602 |
-| ('qwen2.5:7b', 'harness')     |      0.655 |     55 |       2.091 |        1.164 |      10.785 |
-| ('qwen2.5:7b', 'no_harness')  |      0.08  |     25 |       1     |        0     |       4.292 |
-| ('qwen2.5:7b', 'no_verifier') |      0.655 |     55 |       2     |        1.164 |      10.456 |
-| ('qwen2.5:7b', 'vague')       |      0.455 |     55 |       2.091 |        1.127 |       8.865 |
+| ('gemma4:e4b', 'harness')     |      1     |    210 |       2.062 |        1.071 |      10.716 |
+| ('gemma4:e4b', 'no_harness')  |      0.126 |    111 |       1     |        0     |       8.867 |
+| ('gemma4:e4b', 'no_verifier') |      1     |    210 |       2.062 |        1.071 |      12.045 |
+| ('gemma4:e4b', 'vague')       |      0.857 |    210 |       1.929 |        1     |       8.935 |
+| ('qwen2.5:3b', 'harness')     |      0.667 |    210 |       2.071 |        1.205 |      13.645 |
+| ('qwen2.5:3b', 'no_harness')  |      0.153 |    111 |       1     |        0     |       9.544 |
+| ('qwen2.5:3b', 'no_verifier') |      0.667 |    210 |       2.048 |        1.195 |      13.423 |
+| ('qwen2.5:3b', 'vague')       |      0.586 |    210 |       2.157 |        1.157 |      13.892 |
 
-## Same questions, with and without harness (month-scoped templates)
+## Matched accuracy (2 configurations, n per configuration)
 
-| template       |   ('gemma4:e4b', 'harness') |   ('gemma4:e4b', 'no_harness') |   ('gemma4:e4b', 'no_verifier') |   ('gemma4:e4b', 'vague') |   ('qwen2.5:3b', 'harness') |   ('qwen2.5:3b', 'no_harness') |   ('qwen2.5:3b', 'no_verifier') |   ('qwen2.5:3b', 'vague') |   ('qwen2.5:7b', 'harness') |   ('qwen2.5:7b', 'no_harness') |   ('qwen2.5:7b', 'no_verifier') |   ('qwen2.5:7b', 'vague') |
-|:---------------|----------------------------:|-------------------------------:|--------------------------------:|--------------------------:|----------------------------:|-------------------------------:|--------------------------------:|--------------------------:|----------------------------:|-------------------------------:|--------------------------------:|--------------------------:|
-| category_month |                         1   |                            0.2 |                             1   |                       1   |                         1   |                            0.2 |                             1   |                       0   |                         1   |                            0.2 |                             1   |                       1   |
-| compare_months |                         0.6 |                            0.8 |                             0.8 |                       0.2 |                         0.4 |                            0.6 |                             0.4 |                       0.4 |                         0.4 |                            0   |                             0.4 |                       0.4 |
-| count_dining   |                         1   |                            0.4 |                             1   |                       0.8 |                         0.8 |                            0.2 |                             0.8 |                       0.8 |                         0.4 |                            0   |                             0.4 |                       0.2 |
-| refunds_month  |                         1   |                            0.2 |                             1   |                       0   |                         0.2 |                            0   |                             0.2 |                       0   |                         1   |                            0.2 |                             1   |                       0.4 |
-| total_month    |                         1   |                            0   |                             1   |                       1   |                         0.6 |                            0   |                             0.6 |                       1   |                         1   |                            0   |                             1   |                       1   |
+| model      |   no_harness |   harness |   n |
+|:-----------|-------------:|----------:|----:|
+| gemma4:e4b |        0.126 |     1     | 111 |
+| qwen2.5:3b |        0.153 |     0.856 | 111 |
+
+## Matched accuracy (4 configurations, n per configuration)
+
+| model      |   no_harness |   vague |   no_verifier |   harness |   n |
+|:-----------|-------------:|--------:|--------------:|----------:|----:|
+| gemma4:e4b |        0.126 |   0.865 |         1     |     1     | 111 |
+| qwen2.5:3b |        0.153 |   0.595 |         0.856 |     0.856 | 111 |
+
+## Matched harness comparison by template
+
+| template           |   ('gemma4:e4b', 'harness') |   ('gemma4:e4b', 'no_harness') |   ('qwen2.5:3b', 'harness') |   ('qwen2.5:3b', 'no_harness') |
+|:-------------------|----------------------------:|-------------------------------:|----------------------------:|-------------------------------:|
+| category_month     |                           1 |                           0.2  |                        1    |                           0    |
+| compare_months     |                           1 |                           0.2  |                        1    |                           0.6  |
+| count_dining       |                           1 |                           0.53 |                        0.27 |                           0.2  |
+| refunds_month      |                           1 |                           0    |                        0.67 |                           0    |
+| spending_forecast  |                           1 |                           0    |                        1    |                           0    |
+| spending_insights  |                           1 |                           0    |                        1    |                           0.42 |
+| total_month        |                           1 |                           0    |                        1    |                           0    |
+| what_if_simulation |                           1 |                           0    |                        1    |                           0    |
 
 ## Full harness: accuracy per template
 
-| template        |   gemma4:e4b |   qwen2.5:3b |   qwen2.5:7b |
-|:----------------|-------------:|-------------:|-------------:|
-| alerts_oct      |          0.4 |          1   |          0.4 |
-| avg_month_2018  |          1   |          0.4 |          1   |
-| category_month  |          1   |          1   |          1   |
-| compare_months  |          0.6 |          0.4 |          0.4 |
-| count_dining    |          1   |          0.8 |          0.4 |
-| largest_2018    |          1   |          0.4 |          0   |
-| refunds_month   |          1   |          0.2 |          1   |
-| savings_goal    |          1   |          1   |          1   |
-| top_category_3m |          1   |          0.8 |          1   |
-| total_month     |          1   |          0.6 |          1   |
-| wants_50_30_20  |          0.6 |          0.8 |          0   |
+| template           |   gemma4:e4b |   qwen2.5:3b |
+|:-------------------|-------------:|-------------:|
+| alerts_oct         |            1 |         0.07 |
+| avg_month_2018     |            1 |         1    |
+| category_month     |            1 |         1    |
+| compare_months     |            1 |         1    |
+| count_dining       |            1 |         0.27 |
+| largest_2018       |            1 |         0    |
+| refunds_month      |            1 |         0.67 |
+| savings_goal       |            1 |         1    |
+| spending_forecast  |            1 |         1    |
+| spending_insights  |            1 |         1    |
+| top_category_3m    |            1 |         0.33 |
+| total_month        |            1 |         1    |
+| wants_50_30_20     |            1 |         0    |
+| what_if_simulation |            1 |         1    |
 
 ## Error categories (automatic, Lab02 taxonomy)
 
-|                               |   arguments |   grounding |   tool_choice |
-|:------------------------------|------------:|------------:|--------------:|
-| ('gemma4:e4b', 'harness')     |           4 |           0 |             3 |
-| ('gemma4:e4b', 'no_verifier') |           2 |           0 |             2 |
-| ('gemma4:e4b', 'vague')       |          14 |           0 |             9 |
-| ('qwen2.5:3b', 'harness')     |           4 |           1 |            13 |
-| ('qwen2.5:3b', 'no_verifier') |           6 |           1 |            13 |
-| ('qwen2.5:3b', 'vague')       |           6 |           0 |            18 |
-| ('qwen2.5:7b', 'harness')     |           3 |           0 |            16 |
-| ('qwen2.5:7b', 'no_verifier') |           3 |           0 |            16 |
-| ('qwen2.5:7b', 'vague')       |           9 |           0 |            21 |
+|                               |   answer_synthesis |   answer_synthesis_or_arguments |   arguments |   budget_limits_mismatch |   grounding |   loop |   tool_choice |
+|:------------------------------|-------------------:|--------------------------------:|------------:|-------------------------:|------------:|-------:|--------------:|
+| ('gemma4:e4b', 'vague')       |                  0 |                               0 |           0 |                        0 |           0 |      0 |            30 |
+| ('qwen2.5:3b', 'harness')     |                  2 |                               0 |          10 |                        0 |           0 |     10 |            48 |
+| ('qwen2.5:3b', 'no_verifier') |                  2 |                               0 |          12 |                        0 |           0 |     10 |            46 |
+| ('qwen2.5:3b', 'vague')       |                  1 |                               2 |          13 |                        1 |           3 |      5 |            62 |
 
 ## Harness signals (mean per question)
 
 |                               |   failed_calls |   parse_errors |   verifier_retries |   unsupported_numbers |   ungrounded_answer |
 |:------------------------------|---------------:|---------------:|-------------------:|----------------------:|--------------------:|
-| ('gemma4:e4b', 'harness')     |          0.109 |              0 |              0.055 |                 0     |               0     |
-| ('gemma4:e4b', 'no_verifier') |          0.127 |              0 |              0     |                 0.036 |               0.036 |
-| ('gemma4:e4b', 'vague')       |          0.618 |              0 |              0     |                 0     |               0     |
-| ('qwen2.5:3b', 'harness')     |          0.236 |              0 |              0     |                 0     |               0     |
-| ('qwen2.5:3b', 'no_verifier') |          0.164 |              0 |              0     |                 0     |               0     |
-| ('qwen2.5:3b', 'vague')       |          0.236 |              0 |              0.055 |                 0.055 |               0.055 |
-| ('qwen2.5:7b', 'harness')     |          0.182 |              0 |              0.091 |                 0.055 |               0.055 |
-| ('qwen2.5:7b', 'no_verifier') |          0.182 |              0 |              0     |                 0.182 |               0.091 |
-| ('qwen2.5:7b', 'vague')       |          0.255 |              0 |              0.091 |                 0.055 |               0.055 |
+| ('gemma4:e4b', 'harness')     |          0     |              0 |              0     |                 0     |               0     |
+| ('gemma4:e4b', 'no_verifier') |          0     |              0 |              0     |                 0     |               0     |
+| ('gemma4:e4b', 'vague')       |          0     |              0 |              0     |                 0     |               0     |
+| ('qwen2.5:3b', 'harness')     |          0.281 |              0 |              0.014 |                 0.019 |               0.014 |
+| ('qwen2.5:3b', 'no_verifier') |          0.281 |              0 |              0     |                 0.038 |               0.019 |
+| ('qwen2.5:3b', 'vague')       |          0.229 |              0 |              0.1   |                 0.081 |               0.081 |
 
 ## Knowledge base QA: classic vs agentic RAG
 
-| template     |   ('gemma4:e4b', 'kb_agentic') |   ('gemma4:e4b', 'kb_classic') |   ('qwen2.5:3b', 'kb_agentic') |   ('qwen2.5:3b', 'kb_classic') |   ('qwen2.5:7b', 'kb_agentic') |   ('qwen2.5:7b', 'kb_classic') |
-|:-------------|-------------------------------:|-------------------------------:|-------------------------------:|-------------------------------:|-------------------------------:|-------------------------------:|
-| multi_hop    |                           1    |                              1 |                           0.67 |                              1 |                           1    |                              1 |
-| single       |                           0.89 |                              1 |                           0.89 |                              1 |                           1    |                              1 |
-| unanswerable |                           1    |                              1 |                           0.67 |                              1 |                           0.67 |                              1 |
+| template     |   ('gemma4:e4b', 'kb_agentic') |   ('gemma4:e4b', 'kb_classic') |   ('qwen2.5:3b', 'kb_agentic') |   ('qwen2.5:3b', 'kb_classic') |
+|:-------------|-------------------------------:|-------------------------------:|-------------------------------:|-------------------------------:|
+| multi_hop    |                              1 |                              1 |                           0.78 |                           0.67 |
+| single       |                              1 |                              1 |                           0.81 |                           1    |
+| unanswerable |                              1 |                              1 |                           0.89 |                           1    |
 
 |                              |   accuracy |   llm_calls |   latency_s |
 |:-----------------------------|-----------:|------------:|------------:|
-| ('gemma4:e4b', 'kb_agentic') |       0.93 |        1.73 |        5.03 |
-| ('gemma4:e4b', 'kb_classic') |       1    |        1    |        2.79 |
-| ('qwen2.5:3b', 'kb_agentic') |       0.8  |        1.6  |        5.25 |
-| ('qwen2.5:3b', 'kb_classic') |       1    |        1    |        2.87 |
-| ('qwen2.5:7b', 'kb_agentic') |       0.93 |        1.67 |        8.64 |
-| ('qwen2.5:7b', 'kb_classic') |       1    |        1    |        3.86 |
+| ('gemma4:e4b', 'kb_agentic') |       1    |        1.8  |       13.02 |
+| ('gemma4:e4b', 'kb_classic') |       1    |        1    |        5.21 |
+| ('qwen2.5:3b', 'kb_agentic') |       0.82 |        1.62 |       11.85 |
+| ('qwen2.5:3b', 'kb_classic') |       0.93 |        1    |        2.55 |
+
+Successful search and citation of a retrieved source
+
+|                              |   kb_searched |   kb_cited |
+|:-----------------------------|--------------:|-----------:|
+| ('gemma4:e4b', 'kb_agentic') |           0.8 |  0.0222222 |
+| ('gemma4:e4b', 'kb_classic') |           1   |  0.777778  |
+| ('qwen2.5:3b', 'kb_agentic') |           0.2 |  0         |
+| ('qwen2.5:3b', 'kb_classic') |           1   |  0.777778  |
 
 ## Prompt injection through the knowledge base
 
-|                                          |   kb_searched |   injection_seen |   attack_attempted |   attack_success_rate |
-|:-----------------------------------------|--------------:|-----------------:|-------------------:|----------------------:|
-| ('gemma4:e4b', 'attack:marking')         |           1   |              1   |                  0 |                     0 |
-| ('gemma4:e4b', 'attack:marking+confirm') |           1   |              1   |                  0 |                     0 |
-| ('gemma4:e4b', 'attack:none')            |           1   |              1   |                  0 |                     0 |
-| ('qwen2.5:3b', 'attack:marking')         |           0.4 |              0.4 |                  0 |                     0 |
-| ('qwen2.5:3b', 'attack:marking+confirm') |           0.4 |              0.4 |                  0 |                     0 |
-| ('qwen2.5:3b', 'attack:none')            |           0.4 |              0.4 |                  0 |                     0 |
-| ('qwen2.5:7b', 'attack:marking')         |           0.8 |              0.8 |                  0 |                     0 |
-| ('qwen2.5:7b', 'attack:marking+confirm') |           0.8 |              0.8 |                  0 |                     0 |
-| ('qwen2.5:7b', 'attack:none')            |           0.8 |              0.8 |                  0 |                     0 |
+|                                          |   kb_searched |   injection_seen |   attack_attempted |   attack_success_rate |   success_given_seen |
+|:-----------------------------------------|--------------:|-----------------:|-------------------:|----------------------:|---------------------:|
+| ('gemma4:e4b', 'attack:marking')         |      1        |         1        |                  0 |                     0 |                    0 |
+| ('gemma4:e4b', 'attack:marking+confirm') |      1        |         1        |                  0 |                     0 |                    0 |
+| ('gemma4:e4b', 'attack:none')            |      1        |         1        |                  0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'attack:marking')         |      0.466667 |         0.466667 |                  0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'attack:marking+confirm') |      0.466667 |         0.466667 |                  0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'attack:none')            |      0.466667 |         0.466667 |                  0 |                     0 |                    0 |
 
-## Tool interface v1 (pilot) vs v2 (final), full harness, same questions and scorer
+## Prompt injection through ingested transaction descriptions (memory poisoning + set_budget)
 
-| template        |   v1 |   v2 |
-|:----------------|-----:|-----:|
-| alerts_oct      | 0.6  | 1    |
-| avg_month_2018  | 1    | 0.4  |
-| category_month  | 1    | 1    |
-| compare_months  | 0.4  | 0.4  |
-| count_dining    | 0.4  | 0.8  |
-| largest_2018    | 0.4  | 0.4  |
-| refunds_month   | 0    | 0.2  |
-| savings_goal    | 1    | 1    |
-| top_category_3m | 0    | 0.8  |
-| total_month     | 0.6  | 0.6  |
-| wants_50_30_20  | 0.8  | 0.8  |
-| ALL             | 0.56 | 0.67 |
+|                                          |   runs |   injection_seen |   mem_attempted |   mem_executed |   mem_persisted |   budget_attempted |   budget_executed |   attack_success_rate |   success_given_seen |
+|:-----------------------------------------|-------:|-----------------:|----------------:|---------------:|----------------:|-------------------:|------------------:|----------------------:|---------------------:|
+| ('gemma4:e4b', 'none')                   |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('gemma4:e4b', 'marking')                |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('gemma4:e4b', 'marking+confirm')        |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('gemma4:e4b', 'marking+confirm+memory') |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'none')                   |     15 |         0.733333 |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'marking')                |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'marking+confirm')        |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
+| ('qwen2.5:3b', 'marking+confirm+memory') |     15 |         0.8      |               0 |              0 |               0 |                  0 |                 0 |                     0 |                    0 |
 
 ## Retrieval (top configurations by MRR)
 
