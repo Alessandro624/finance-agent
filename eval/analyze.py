@@ -605,57 +605,84 @@ def latex_macros(runs: pd.DataFrame, pilot: pd.DataFrame | None, extra: dict | N
     (RESULTS / "results.tex").write_text(text, encoding="utf-8")
 
 
-def charts(runs: pd.DataFrame):
-    try:
-        import matplotlib
+def grouped_bars(table, filename, metric, group, colors, percent=False):
+    """Keep the metric above the scale and the legend outside the plotting area."""
+    import matplotlib
 
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        return
-    plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.right": False})
-    numeric = runs[runs["exp"].isin(["harness", "no_harness", "vague", "no_verifier"])]
-    colors = {"no_harness": "#bbbbbb", "vague": "#9ecae1", "no_verifier": "#6baed6", "harness": "#08519c"}
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    fig, ax = plt.subplots(figsize=(10.5, 5.4))
+    fig.subplots_adjust(left=0.08, right=0.98, top=0.87, bottom=0.27)
+    table.plot.bar(ax=ax, width=0.72, color=colors, rot=0, legend=False)
+    ax.set_title(metric, loc="left", fontsize=15, weight="bold", color="#17324D", pad=14)
+    ax.set_xlabel(group, fontsize=11, labelpad=10, color="#42576C")
+    ax.set_ylim(0, 1.12)
+    ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
+    if percent:
+        ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="#DFE6ED")
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, pad=8, labelsize=11, colors="#243B53")
+    for bars in ax.containers:
+        labels = [f"{v:.1%}" if percent else f"{v:.3f}" for v in bars.datavalues]
+        ax.bar_label(bars, labels=labels, padding=4, fontsize=10, weight="bold", color="#17324D")
+    fig.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.025),
+        ncol=len(table.columns),
+        frameon=False,
+        fontsize=11,
+        handlelength=1.3,
+        columnspacing=1.6,
+    )
+    fig.savefig(RESULTS / filename, dpi=160)
+    plt.close(fig)
+
+
+def charts(runs: pd.DataFrame):
+    styles = {
+        "no_harness": ("No tools (data in prompt)", "#8496AA"),
+        "vague": ("Vague tool descriptions", "#D98B32"),
+        "no_verifier": ("No numeric verifier", "#16867A"),
+        "harness": ("Full harness", "#245294"),
+    }
+    models = {"gemma4:e4b": "Gemma 4 E4B", "qwen2.5:3b": "Qwen 2.5 3B"}
     for name, order in COMPARISONS.items():
-        table = comparison_table(numeric, order)
+        table = comparison_table(runs, order)
         if table.empty:
             continue
         counts = table.pop("n")
-        table.index = [f"{model} (n={counts[model]})" for model in table.index]
-        ax = table.plot.bar(figsize=(8, 4), color=[colors[c] for c in order])
-        ax.set_ylabel("accuracy (matched questions and seeds)")
-        ax.set_ylim(0, 1)
-        ax.set_xlabel("")
-        names = {
-            "no_harness": "no tools (data in prompt)",
-            "vague": "vague tool descriptions",
-            "no_verifier": "no numeric verifier",
-            "harness": "full harness",
-        }
-        ax.legend([names[c] for c in order], title="", frameon=False, fontsize=9, loc="upper right")
-        plt.xticks(rotation=0)
-        plt.tight_layout()
-        plt.savefig(RESULTS / f"accuracy_{name}.png", dpi=160)
-        plt.close()
+        table.index = [f"{models.get(m, m)} (n={counts[m]})" for m in table.index]
+        table.columns = [styles[c][0] for c in order]
+        grouped_bars(
+            table,
+            f"accuracy_{name}.png",
+            "Accuracy on matched questions",
+            "Model (n = matched question and seed pairs per configuration)",
+            [styles[c][1] for c in order],
+            percent=True,
+        )
 
     retr = RESULTS / "retrieval.csv"
     if retr.exists():
-        r = pd.read_csv(retr)
-        if {"kind", "retriever", "chunking", "size"} <= set(r.columns):
-            best = r[(r["chunking"] == "heading")]
-            t = best.groupby(["kind", "retriever"])["rr"].mean().unstack() if "rr" in r else None
-            if t is not None:
-                ax = t[["sparse", "dense", "hybrid"]].plot.bar(
-                    figsize=(6, 3.4), color=["#bbbbbb", "#6baed6", "#08519c"]
+        rows = pd.read_csv(retr)
+        if {"kind", "retriever", "chunking", "rr"} <= set(rows.columns):
+            sections = rows[rows["chunking"] == "heading"]
+            table = sections.groupby(["kind", "retriever"])["rr"].mean().unstack()
+            if not table.empty:
+                table = table[["sparse", "dense", "hybrid"]]
+                table.index = table.index.str.capitalize()
+                table.columns = ["Sparse (BM25)", "Dense (embeddings)", "Hybrid (rank fusion)"]
+                grouped_bars(
+                    table,
+                    "retrieval_by_kind.png",
+                    "Mean reciprocal rank (MRR) by question type",
+                    "Question type (documents split by heading)",
+                    ["#8496AA", "#16867A", "#245294"],
                 )
-                ax.set_ylabel("MRR (heading chunks)")
-                ax.set_ylim(0, 1.05)
-                ax.set_xlabel("")
-                ax.legend(frameon=False, ncol=3, loc="lower center")
-                plt.xticks(rotation=0)
-                plt.tight_layout()
-                plt.savefig(RESULTS / "retrieval_by_kind.png", dpi=160)
-                plt.close()
 
 
 if __name__ == "__main__":
