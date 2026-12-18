@@ -40,6 +40,19 @@ python -m streamlit run dashboard.py
 
 For voice input, run `python -m pip install -r requirements-voice.txt` before starting Streamlit.
 
+## Data
+
+The repository includes prepared statements, client profiles and segmentation results. Both notebooks and the evaluation can run without downloading the original dataset.
+
+To rebuild the data from scratch, download the [Kaggle dataset](https://www.kaggle.com/datasets/computingvictor/transactions-fraud-datasets) and place `transactions_data.csv` and `users_data.csv` in `data/raw/`.
+
+```bash
+python scripts/segment_clients.py
+python scripts/export_statements.py
+python scripts/export_statements.py --per-segment 1 --split test
+python eval/build_gold_set.py
+```
+
 ## Tests and evaluation
 
 Run the tests and a short Ollama trial before starting the full benchmark.
@@ -52,4 +65,4 @@ python eval/full_experiment.py --run-id baseline --models gemma4:e4b qwen2.5:3b 
 
 For a single model, use `--models qwen2.5:3b` or `--models gemma4:e4b` with a new run ID. Repeat an unchanged command to resume.
 
-Results are saved in `eval/experiments/<run-id>/`. Set `RUN_ID = "baseline"` in the main notebook to view the full run. The default `None` shows the historical report with 55 questions. The current benchmark has 70.
+Results are saved in `eval/experiments/<run-id>/`. Set `RUN_ID = "baseline"` in the main notebook to view the full run. The default `None` shows the bundled report from `eval/results/`.
