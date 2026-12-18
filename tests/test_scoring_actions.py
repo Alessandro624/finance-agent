@@ -68,6 +68,8 @@ def test_repeated_savings_target():
     assert score(q, "For a target of 4,201 USD, save $300.08 per month.")
     assert not score(q, answer.replace("300.08", "300.07"))
     assert not score(q, answer.replace("4201", "4202"))
+    assert score(q, "Save $300.08 per month to reach your goal of saving $4201.")
+    assert not score(q, "Save $300.08 per month to reach your goal of saving $4202.")
     assert not score(q, "Your goal is $4201.")
     assert not score(q, "$300.08 or $4201 per month")
     assert not score(q, "Save $4201 per month to reach your goal of $300.08.")
@@ -186,6 +188,11 @@ def test_count_context():
 
     q["expected"] = 0
     assert score(q, "No purchases.")
+    assert score(q, "I did not find any purchases in the dining category for January 2019.")
+    assert score(q, "The count of dining purchases in January 2019 was 0.")
+    assert not score(q, "The count of purchases was 3.")
+    assert not score(q, "I did not find any purchases, but there were 3 payments.")
+    assert not score(dict(q, expected=2), "I did not find any purchases.")
     assert score(q, "There were no purchases at restaurants in January 2019.")
     assert score(dict(q, expected=1), "You made 1 dining purchase in September 2019.")
     assert not score(q, "No, you made 3 purchases.")

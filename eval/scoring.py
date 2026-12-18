@@ -115,7 +115,7 @@ def score(q: dict, answer: str) -> bool:
         for match in MONEY.finditer(answer):
             amount = money_values(match.group())
             prefix = answer[: match.start()]
-            is_goal = re.search(r"\b(?:goal|target)\s*(?:of|is|:)?\s*$", prefix, re.I)
+            is_goal = re.search(r"\b(?:goal|target)\s*(?:of(?: saving)?|is|:)?\s*$", prefix, re.I)
             if is_goal and amount and all(v in given for v in amount):
                 continue
             values.extend(amount)
@@ -133,6 +133,14 @@ def score(q: dict, answer: str) -> bool:
         return bool(values) and all(v == exp for v in values)
     if kind == "integer":
         text = answer.lower().strip().rstrip(".")
+        text = re.sub(r"^(?:i |we )?(?:did not|didn't) find any\b", "no", text)
+        count = re.fullmatch(
+            r"(?:the )?count of (?:dining )?(?:purchases|transactions|payments)"
+            r"(?: in [a-z]+ \d{4})? (?:was|is) (\d+)",
+            text,
+        )
+        if count:
+            return int(count[1]) == exp
         if text in {"none", "zero", "no"}:
             return exp == 0
         zero = re.search(
